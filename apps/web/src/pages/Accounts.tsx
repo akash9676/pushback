@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { m, AnimatePresence } from 'motion/react';
-import { ArrowUpRight, Building2, Check, CircleAlert, FlaskConical, KeyRound, Landmark, Plus, RefreshCw, ShieldCheck, Trash2, ChevronRight, ArrowLeft } from 'lucide-react';
+import { ArrowUpRight, Building2, Check, CircleAlert, FlaskConical, KeyRound, Landmark, PenLine, Plus, RefreshCw, ShieldCheck, Trash2, ChevronRight, ArrowLeft } from 'lucide-react';
 import { api, keys, useAct, useConfig, useConnections, IS_CLOUD, IS_DEMO } from '../api';
 import { ApiError, type Connection } from '../api/types';
 import { Badge, Button, Card, Dialog, Empty, Field, Input, Skeleton, useToast, ease } from '../components/ui';
 import { Page, stagger } from '../components/Shell';
+import { AddSubscriptionDialog } from '../components/AddSubscription';
 import { ago, money } from '../lib/format';
 import { cn } from '../lib/cn';
 
@@ -37,7 +38,7 @@ async function runPlaid(token: string): Promise<{ publicToken: string; instituti
 
 const PROVIDER_LABEL: Record<Connection['provider'], string> = { plaid: 'Plaid', simplefin: 'SimpleFIN', demo: 'Demo', upload: 'File' };
 
-function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function LinkDialog({ open, onClose, onManual }: { open: boolean; onClose: () => void; onManual: () => void }) {
   const { data: config } = useConfig();
   const { data: conns } = useConnections();
   const toast = useToast();
@@ -84,6 +85,11 @@ function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
       id: 'demo', icon: FlaskConical, title: 'Demo Bank', sub: 'Two years of realistic made-up transactions, including stacked AI plans. Good for a look around.',
       badge: null, disabled: !config?.providers.demo || hasDemo, why: hasDemo ? 'Already linked' : 'Turned off on this server',
       go: () => run('demo', () => api.linkDemo()),
+    },
+    {
+      id: 'manual', icon: PenLine, title: 'Add subscriptions yourself', sub: 'No bank needed. Type in what you pay and when it renews. Works anywhere, including countries Plaid doesn’t cover.',
+      badge: 'No bank', disabled: false, why: '',
+      go: () => { onClose(); onManual(); },
     },
   ].filter((o) => o.id !== 'demo' || config?.providers.demo); // a real account never sees the made-up bank
 
@@ -190,6 +196,7 @@ export function Accounts() {
   const { data, isLoading } = useConnections();
   const [params, setParams] = useSearchParams();
   const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const welcome = params.get('welcome') === '1';
   useEffect(() => { if (welcome && data && !data.length) setOpen(true); }, [welcome, data]);
   const close = () => { setOpen(false); if (welcome) setParams({}, { replace: true }); };
@@ -218,7 +225,8 @@ export function Accounts() {
           <div key={t} className="flex gap-2.5"><Check className="mt-0.5 size-4 shrink-0 text-ink" /><p><span className="font-medium text-ink">{t}.</span> {b}</p></div>
         ))}
       </div>
-      <LinkDialog open={open} onClose={close} />
+      <LinkDialog open={open} onClose={close} onManual={() => setAdding(true)} />
+      <AddSubscriptionDialog open={adding} onClose={() => setAdding(false)} />
     </Page>
   );
 }

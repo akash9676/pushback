@@ -82,6 +82,15 @@ export default defineSchema({
     price: v.union(v.number(), v.null()),
   }).index('by_user', ['userId']),
 
+  /** Subscriptions someone typed in instead of linking a bank. */
+  manualSubs: defineTable({
+    userId: v.id('users'),
+    name: v.string(),
+    amount: v.number(),
+    cadence: v.union(v.literal('weekly'), v.literal('biweekly'), v.literal('monthly'), v.literal('quarterly'), v.literal('semiannual'), v.literal('annual')),
+    nextOn: v.string(),
+  }).index('by_user', ['userId']),
+
   events: defineTable({
     userId: v.id('users'),
     type: v.string(),

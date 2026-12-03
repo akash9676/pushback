@@ -112,6 +112,18 @@ export const trials = pgTable('trials', {
   createdAt: created(),
 }, (t) => [index('trials_user_idx').on(t.userId)]);
 
+/** Subscriptions someone typed in instead of linking a bank (no bank needed, e.g. outside Plaid's countries). */
+export const manualSubscriptions = pgTable('manual_subscriptions', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  amount: numeric('amount', { precision: 10, scale: 2, mode: 'number' }).notNull(),
+  cadence: text('cadence', { enum: ['weekly', 'biweekly', 'monthly', 'quarterly', 'semiannual', 'annual'] }).notNull(),
+  /** The next renewal when it was entered; the engine rolls it forward. */
+  nextOn: date('next_on', { mode: 'string' }).notNull(),
+  createdAt: created(),
+}, (t) => [index('manual_subscriptions_user_idx').on(t.userId)]);
+
 export const auditEvents = pgTable('audit_events', {
   id: bigserial('id', { mode: 'number' }).primaryKey(),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),

@@ -1,4 +1,4 @@
-import type { Api, Config, Connection, SessionInfo, ActivityEvent, SyncResult, User, Insights } from './types';
+import type { Api, Config, Connection, SessionInfo, ActivityEvent, SyncResult, User, Insights, ManualSubscription } from './types';
 import { ApiError } from './types';
 
 function csrf() {
@@ -55,6 +55,8 @@ export class HttpApi implements Api {
   async clearAction(key: string) { await req('DELETE', `/api/actions/${encodeURIComponent(key)}`); }
   async addTrial(t: { name: string; endsOn: string; price?: number | null }) { await req('POST', '/api/trials', t); }
   async removeTrial(id: string) { await req('DELETE', `/api/trials/${id}`); }
+  async addManual(s: Omit<ManualSubscription, 'id'>) { await req('POST', '/api/manual', s); }
+  async removeManual(id: string) { await req('DELETE', `/api/manual/${id}`); }
 
   createCalendarFeed() { return req<{ url: string }>('POST', '/api/me/calendar'); }
   async disableCalendarFeed() { await req('DELETE', '/api/me/calendar'); }

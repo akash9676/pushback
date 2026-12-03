@@ -93,6 +93,31 @@ describe('Pushback Cloud (Convex)', () => {
     expect(dump).not.toContain('"cursor"');
   });
 
+  test('manual subscriptions: no bank, private, removable, deleted with the account', async () => {
+    const { t, as } = setup();
+    await t.mutation(internal.users.upsert, { workosId: 'user_m', email: 'm@example.com', name: '' });
+    await t.mutation(internal.users.upsert, { workosId: 'user_o', email: 'o@example.com', name: '' });
+    const m = as('user_m');
+    const id = await m.mutation(api.insights.addManual, { name: 'Claude', amount: 20, cadence: 'monthly', nextOn: '2030-05-31' });
+    await expect(m.mutation(api.insights.addManual, { name: '', amount: 20, cadence: 'monthly', nextOn: '2030-05-31' })).rejects.toThrow();
+    let ins = await m.query(api.insights.get, { today });
+    expect(ins.subscriptions).toHaveLength(1);
+    expect(ins.subscriptions[0].merchant?.id).toBe('claude');
+    expect(ins.totals.perYear).toBe(240);
+    expect((await as('user_o').query(api.insights.get, { today })).subscriptions).toHaveLength(0);
+    await as('user_o').mutation(api.insights.removeManual, { id });
+    await m.mutation(api.insights.setAction, { itemKey: `manual:${id}`, decision: 'cancel', cancelledOn: '2026-12-01' });
+    ins = await m.query(api.insights.get, { today });
+    expect(ins.totals.saved.perYear).toBe(240);
+    await m.mutation(api.insights.removeManual, { id });
+    ins = await m.query(api.insights.get, { today });
+    expect(ins.subscriptions).toHaveLength(0);
+    expect(await t.run(async (ctx) => (await ctx.db.query('actions').collect()).length)).toBe(0);
+    await m.mutation(api.insights.addManual, { name: 'Gym', amount: 30, cadence: 'monthly', nextOn: '2030-01-01' });
+    await m.action(api.users.deleteAccount, { confirm: 'm@example.com' });
+    expect(await t.run(async (ctx) => (await ctx.db.query('manualSubs').collect()).length)).toBe(0);
+  });
+
   test('deleting the account removes everything', async () => {
     const { t, as } = setup();
     await t.mutation(internal.users.upsert, { workosId: 'user_d', email: 'd@example.com', name: '' });

@@ -1,6 +1,6 @@
 // Everything the dashboard shows, built from raw bank transactions plus what the person decided.
 // Shared by the server and by the in-browser demo so both behave identically.
-import { analyze, chargesAfterCancel } from './detect.js';
+import { analyze, chargesAfterCancel, withManual } from './detect.js';
 import { toDay, dayToISO } from './statement.js';
 import { cancelSearchUrl } from './merchants.js';
 
@@ -32,7 +32,9 @@ export function verifyCancellation(item, cancelDay, dataEnd) {
  * @param {{ transactions: {date:string, desc:string, amount:number, account?:string, pending?:boolean}[],
  *   actions?: {itemKey:string, decision?:'keep'|'cancel'|null, cancelledOn?:string|null, method?:string|null,
  *   confirmation?:string|null, notes?:string|null, label?:string|null, dismissed?:boolean}[],
- *   trials?: {id:string, name:string, endsOn:string, price?:number|null}[], today?: number, lastSyncedAt?: string|null }} input
+ *   trials?: {id:string, name:string, endsOn:string, price?:number|null}[],
+ *   manual?: {id:string, name:string, amount:number, cadence:string, nextOn:string, startedOn?:string|null}[],
+ *   today?: number, lastSyncedAt?: string|null }} input
  */
 /**
  * The expensive part (detection over every transaction). It depends only on the transactions and the
@@ -56,15 +58,18 @@ export function analyzeTransactions(transactions, today = Math.floor(Date.now() 
   return prepared;
 }
 
-export function buildInsights({ transactions, actions = [], trials = [], today = Math.floor(Date.now() / 86400000), lastSyncedAt = null, prepared = null }) {
+export function buildInsights({ transactions, actions = [], trials = [], manual = [], today = Math.floor(Date.now() / 86400000), lastSyncedAt = null, prepared = null }) {
   const p = prepared && prepared.today === today ? prepared : analyzeTransactions(transactions, today);
-  const a = p.analysis;
   const dataEnd = p.dataEnd;
+  // Manual entries change only when someone edits them, so they're merged after the cached analysis.
+  const a = withManual(p.analysis, manual, today, dataEnd);
   const byKey = new Map(actions.map((x) => [x.itemKey, x]));
 
   const decorate = (it) => {
     const act = byKey.get(it.id) || null;
-    const verification = act && act.decision === 'cancel' && act.cancelledOn ? verifyCancellation(it, isoToDay(act.cancelledOn), dataEnd) : null;
+    const cancelled = act && act.decision === 'cancel' && act.cancelledOn;
+    // Without bank data there's nothing to check a manual entry against: cancelling it ends it.
+    const verification = !cancelled ? null : it.manual ? { state: 'confirmed', since: act.cancelledOn } : verifyCancellation(it, isoToDay(act.cancelledOn), dataEnd);
     return {
       ...it,
       merchant: publicMerchant(it.merchant),
@@ -134,7 +139,8 @@ export function buildInsights({ transactions, actions = [], trials = [], today =
     alerts,
     upcoming,
     trials: trialList,
-    warnings: a.warnings,
+    // Statement-coverage warnings mean nothing to someone who only typed subscriptions in.
+    warnings: a.counts.transactions ? a.warnings : [],
   };
 }
 

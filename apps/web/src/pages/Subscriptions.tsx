@@ -1,11 +1,12 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ArrowRight, Landmark, Search, TrendingUp, ChevronRight } from 'lucide-react';
+import { ArrowRight, Landmark, Plus, Search, TrendingUp, ChevronRight } from 'lucide-react';
 import { useConnections, useInsights } from '../api';
 import type { Item } from '../api/types';
 import { Badge, Button, Card, Empty, Input, Monogram, Skeleton, Tabs } from '../components/ui';
 import { Page } from '../components/Shell';
 import { subtitle } from '../components/ItemSheet';
+import { AddSubscriptionDialog } from '../components/AddSubscription';
 import { money, shortDate } from '../lib/format';
 import { cn } from '../lib/cn';
 
@@ -26,10 +27,10 @@ function Row({ item, onOpen, inGroup }: { item: Item; onOpen: () => void; inGrou
   const monthly = item.perYear ? item.perYear / 12 : item.amount;
   return (
     <button onClick={onOpen} className={cn('group flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-sunken/70 sm:px-5', inGroup && 'pl-6 sm:pl-[68px]')}>
-      {!inGroup && <Monogram name={item.merchant?.name || item.name} />}
+      {!inGroup && <Monogram name={item.manual ? item.name : item.merchant?.name || item.name} />}
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
-          <p className={cn('truncate text-[14px] font-medium', item.status === 'stopped' && 'text-muted')}>{inGroup ? (item.plan?.name || 'Plan') + (item.seat ? ` · seat ${item.seat.n}` : '') : item.merchant?.name || item.name}</p>
+          <p className={cn('truncate text-[14px] font-medium', item.status === 'stopped' && 'text-muted')}>{inGroup ? (item.plan?.name || 'Plan') + (item.seat ? ` · seat ${item.seat.n}` : '') : item.manual ? item.name : item.merchant?.name || item.name}</p>
           {v?.state === 'charged-after-cancel' && <Badge tone="neg">Charged after cancel</Badge>}
           {v?.state === 'watching' && <Badge>Cancelling</Badge>}
           {v?.state === 'confirmed' && <Badge tone="pos">Stopped</Badge>}
@@ -56,6 +57,7 @@ export function Subscriptions() {
   const { data: conns } = useConnections();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState('');
+  const [adding, setAdding] = useState(false);
   // Typing stays responsive: filtering the list renders at lower priority than the keystroke.
   const dq = useDeferredValue(q);
   const [sort, setSort] = useState<Sort>('cost');
@@ -87,10 +89,15 @@ export function Subscriptions() {
 
   const total = groups.reduce((n, g) => n + g.perYear, 0);
 
-  if (!isLoading && conns && !conns.length) {
+  if (!isLoading && conns && !conns.length && data && !data.subscriptions.length) {
     return (
       <Page title="Subscriptions">
-        <Card><Empty icon={<Landmark className="size-5" />} title="No accounts linked yet" body="Link a bank or card and every recurring charge shows up here." action={<Link to="/accounts"><Button variant="primary">Link an account<ArrowRight className="size-4" /></Button></Link>} /></Card>
+        <Card><Empty icon={<Landmark className="size-5" />} title="Nothing here yet" body="Link a bank or card and every recurring charge shows up here. Or add your subscriptions yourself, no bank needed."
+          action={<div className="flex flex-wrap justify-center gap-2">
+            <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>Add a subscription</Button>
+            <Link to="/accounts"><Button>Link an account<ArrowRight className="size-4" /></Button></Link>
+          </div>} /></Card>
+        <AddSubscriptionDialog open={adding} onClose={() => setAdding(false)} />
       </Page>
     );
   }
@@ -106,6 +113,7 @@ export function Subscriptions() {
           ...(counts.hidden ? [{ value: 'hidden' as const, label: 'Hidden', count: counts.hidden }] : []),
         ]} />
         <div className="flex gap-2">
+          <Button icon={<Plus className="size-4" />} onClick={() => setAdding(true)} aria-label="Add a subscription"><span className="hidden sm:inline">Add</span></Button>
           <div className="relative flex-1 sm:w-56 sm:flex-none">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="pl-9" aria-label="Search subscriptions" />
@@ -168,6 +176,7 @@ export function Subscriptions() {
           </Card>
         </div>
       )}
+      <AddSubscriptionDialog open={adding} onClose={() => setAdding(false)} />
     </Page>
   );
 }

@@ -85,6 +85,8 @@ class CloudApi implements Api {
   async clearAction(itemKey: string) { await m(fn.insights.clearAction, { itemKey }); }
   async addTrial(t: { name: string; endsOn: string; price?: number | null }) { await m(fn.insights.addTrial, t); }
   async removeTrial(id: string) { await m(fn.insights.removeTrial, { id }); }
+  async addManual(s: { name: string; amount: number; cadence: string; nextOn: string }) { await m(fn.insights.addManual, s); }
+  async removeManual(id: string) { await m(fn.insights.removeManual, { id }); }
 
   createCalendarFeed() { return a<{ url: string }>(fn.users.createCalendarFeed); }
   async disableCalendarFeed() { await m(fn.users.disableCalendarFeed); }

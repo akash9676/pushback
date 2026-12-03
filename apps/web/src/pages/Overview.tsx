@@ -6,6 +6,7 @@ import { api, keys, useAct, useConnections, useInsights, useItemAction, useMe } 
 import type { Alert, Insights } from '../api/types';
 import { Badge, Button, Card, CountUp, Dialog, Empty, Field, Input, Monogram, SectionTitle, Skeleton, useToast, ease } from '../components/ui';
 import { Page, stagger } from '../components/Shell';
+import { AddSubscriptionDialog } from '../components/AddSubscription';
 import { money, shortDate, inDays, ago, todayISO, ordinal } from '../lib/format';
 import { cn } from '../lib/cn';
 
@@ -120,6 +121,7 @@ export function Overview() {
   const [, setParams] = useSearchParams();
   const [showAll, setShowAll] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const toast = useToast();
   const syncAll = useAct(async () => { for (const c of conns || []) await api.sync(c.id); }, [keys.insights, keys.connections]);
   const removeTrial = useAct((id: string) => api.removeTrial(id));
@@ -135,14 +137,18 @@ export function Overview() {
     );
   }
 
-  if (!conns.length) {
+  if (!conns.length && !data.subscriptions.length) {
     return (
       <Page title={greeting(me?.name)} subtitle="Let’s find out what you’re paying for.">
         <Card>
-          <Empty icon={<Landmark className="size-5" />} title="Link an account to get started"
-            body="Pushback reads up to two years of transactions and finds every recurring charge. It can’t move money or change anything at your bank."
-            action={<Link to="/accounts"><Button variant="primary">Link an account<ArrowRight className="size-4" /></Button></Link>} />
+          <Empty icon={<Landmark className="size-5" />} title="Two ways to start"
+            body="Link a bank and Pushback reads up to two years of transactions to find every recurring charge. It can’t move money. Or add your subscriptions yourself, no bank needed."
+            action={<div className="flex flex-wrap justify-center gap-2">
+              <Link to="/accounts"><Button variant="primary">Link an account<ArrowRight className="size-4" /></Button></Link>
+              <Button icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>Add them yourself</Button>
+            </div>} />
         </Card>
+        <AddSubscriptionDialog open={adding} onClose={() => setAdding(false)} />
       </Page>
     );
   }
@@ -156,8 +162,13 @@ export function Overview() {
   return (
     <Page
       title={greeting(me?.name)}
-      subtitle={<>Synced {ago(data.lastSyncedAt)} · {conns.reduce((n, c) => n + c.accounts.length, 0)} accounts · {data.range.months} months of history</>}
-      actions={<Button size="sm" icon={<RefreshCw className={cn('size-3.5', syncing && 'animate-spin')} />} disabled={syncing} onClick={() => syncAll.mutate(undefined, { onSuccess: () => toast({ tone: 'ok', text: 'Up to date' }) })}>{syncing ? 'Syncing' : 'Sync'}</Button>}
+      subtitle={conns.length
+        ? <>Synced {ago(data.lastSyncedAt)} · {conns.reduce((n, c) => n + c.accounts.length, 0)} accounts · {data.range.months} months of history</>
+        : <>{t.activeCount} subscription{t.activeCount === 1 ? '' : 's'} added by you · <Link to="/accounts" className="underline-offset-4 hover:text-ink hover:underline">link a bank</Link> to find the rest</>}
+      actions={<div className="flex gap-2">
+        <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>Add</Button>
+        {conns.length > 0 && <Button size="sm" icon={<RefreshCw className={cn('size-3.5', syncing && 'animate-spin')} />} disabled={syncing} onClick={() => syncAll.mutate(undefined, { onSuccess: () => toast({ tone: 'ok', text: 'Up to date' }) })}>{syncing ? 'Syncing' : 'Sync'}</Button>}
+      </div>}
     >
       <m.div variants={stagger.container} initial="hidden" animate="show" className="space-y-10">
         {/* Hero numbers */}
@@ -169,11 +180,16 @@ export function Overview() {
                 <CountUp value={t.perMonth} format={(n) => money(n)} className="mt-2 block text-[40px] font-semibold leading-none tracking-[-0.03em] sm:text-[44px]" />
                 <p className="mt-3 text-[13px] text-muted"><span className="num text-ink-2">{money(t.perYear, { cents: false })}</span> a year · {t.activeCount} active</p>
               </div>
-              <div className="grid grid-cols-2 divide-line sm:grid-cols-4 sm:divide-x [&>*:nth-child(-n+2)]:border-b [&>*:nth-child(-n+2)]:border-line sm:[&>*]:border-b-0">
+              {/* Bills and bank fees come only from bank data, so without a bank there are just two tiles. */}
+              <div className={conns.length
+                ? 'grid grid-cols-2 divide-line sm:grid-cols-4 sm:divide-x [&>*:nth-child(-n+2)]:border-b [&>*:nth-child(-n+2)]:border-line sm:[&>*]:border-b-0'
+                : 'grid grid-cols-2 divide-x divide-line'}>
                 <Stat label="Saved" value={t.saved.perYear} sub={t.saved.count ? `per year · ${money(t.saved.soFar, { cents: false })} so far` : 'Cancel something to start'} tone={t.saved.perYear ? 'pos' : undefined} />
                 <Stat label="AI tools" value={t.ai.perMonth} sub={t.ai.seats ? `${t.ai.seats} plans · per month` : 'per month'} />
-                <Stat label="Bills" value={t.billsPerYear / 12} sub="utilities, phone, insurance" />
-                <Stat label="Bank fees" value={data.feeTotal} sub={`over ${data.range.months} months`} tone={data.feeTotal ? 'neg' : undefined} />
+                {conns.length > 0 && <>
+                  <Stat label="Bills" value={t.billsPerYear / 12} sub="utilities, phone, insurance" />
+                  <Stat label="Bank fees" value={data.feeTotal} sub={`over ${data.range.months} months`} tone={data.feeTotal ? 'neg' : undefined} />
+                </>}
               </div>
             </div>
             <div className="border-t border-line px-6 py-5"><CategoryBar data={data} /></div>
@@ -256,6 +272,7 @@ export function Overview() {
         {data.warnings.length > 0 && <p className="text-[13px] text-muted">{data.warnings[0]}</p>}
       </m.div>
       <TrialDialog open={trialOpen} onClose={() => setTrialOpen(false)} />
+      <AddSubscriptionDialog open={adding} onClose={() => setAdding(false)} />
     </Page>
   );
 }

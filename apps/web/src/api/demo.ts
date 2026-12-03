@@ -1,6 +1,6 @@
 // The GitHub Pages build has no server. This implements the same Api in the browser with the
 // shared engine, so the demo behaves exactly like a self-hosted install. Nothing leaves the browser.
-import type { Action, DemoAccount } from '@pushback/core';
+import type { Action, DemoAccount, ManualSubscription } from '@pushback/core';
 // The engine (~100 KB) loads on first use, not with the page.
 const core = () => import('@pushback/core');
 import type { Api, Config, Connection, SessionInfo, ActivityEvent, User } from './types';
@@ -12,9 +12,10 @@ interface State {
   linked: { id: string; createdAt: string; lastSyncedAt: string } | null;
   actions: Record<string, Action>;
   trials: { id: string; name: string; endsOn: string; price?: number | null }[];
+  manual: ManualSubscription[];
   activity: ActivityEvent[];
 }
-const empty = (): State => ({ user: null, linked: null, actions: {}, trials: [], activity: [] });
+const empty = (): State => ({ user: null, linked: null, actions: {}, trials: [], manual: [], activity: [] });
 // Only 'bank' operations pause briefly so their progress state is visible; everything else is instant.
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const today = () => Math.floor(Date.now() / 86_400_000);
@@ -111,6 +112,7 @@ export class DemoApi implements Api {
       transactions: this.state.linked ? (await this.bank()).txs : [],
       actions: Object.values(this.state.actions),
       trials: this.state.trials,
+      manual: this.state.manual,
       today: today(),
       lastSyncedAt: this.state.linked?.lastSyncedAt ?? null,
     });
@@ -123,6 +125,12 @@ export class DemoApi implements Api {
   async clearAction(key: string) { delete this.state.actions[key]; this.save(); }
   async addTrial(t: { name: string; endsOn: string; price?: number | null }) { this.state.trials.push({ id: uid(), ...t }); this.save(); }
   async removeTrial(id: string) { this.state.trials = this.state.trials.filter((t) => t.id !== id); this.save(); }
+  async addManual(s: Omit<ManualSubscription, 'id'>) { this.state.manual.push({ id: uid(), ...s }); this.log('subscription_added', { name: s.name }); this.save(); }
+  async removeManual(id: string) {
+    this.state.manual = this.state.manual.filter((s) => s.id !== id);
+    delete this.state.actions['manual:' + id];
+    this.save();
+  }
 
   /** No server to host a live feed, so the demo hands over a one-time .ics file instead. */
   async createCalendarFeed() {

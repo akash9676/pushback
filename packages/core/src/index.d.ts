@@ -64,6 +64,8 @@ export interface Item {
   verification: Verification | null;
   label: string | null;
   dismissed: boolean;
+  /** Typed in by the person instead of found in bank data. */
+  manual?: boolean;
 }
 
 export interface SeenOnce { id: string; name: string; merchant: PublicMerchant | null; category: string; categoryLabel: string; amount: number; date: string; day: number; count: number; sample: string; likelyAnnual: boolean; action: Action | null }
@@ -71,6 +73,8 @@ export interface Service { id: string; name: string; category: string; categoryL
 export interface Alert { type: 'hike' | 'trial' | 'duplicate' | 'renewal' | 'overlap' | 'small' | 'fees' | 'once' | 'seats' | 'charged-after-cancel'; key: string; itemId?: string; itemIds?: string[]; weight: number; title: string; body: string; money?: number | null }
 export interface Fee { date: string; day: number; amount: number; desc: string; type: string; name: string; tip: string }
 export interface Upcoming { itemId: string; name: string; plan: string | null; date: string; inDays: number; amount: number; kind: 'subscription' | 'bill' | 'trial'; cancelling: boolean }
+/** A subscription someone typed in instead of linking a bank. nextOn: the next renewal (ISO date). */
+export interface ManualSubscription { id: string; name: string; amount: number; cadence: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'semiannual' | 'annual'; nextOn: string; startedOn?: string | null }
 export interface Trial { id: string; name: string; endsOn: string; price?: number | null; daysLeft: number }
 
 export interface Insights {
@@ -98,7 +102,7 @@ export interface Insights {
 
 export interface PreparedAnalysis { today: number; dataEnd: number; analysis: unknown }
 export function analyzeTransactions(transactions: RawTransaction[], today?: number): PreparedAnalysis;
-export function buildInsights(input: { transactions: RawTransaction[]; actions?: Action[]; trials?: Omit<Trial, 'daysLeft'>[]; today?: number; lastSyncedAt?: string | null; prepared?: PreparedAnalysis | null }): Insights;
+export function buildInsights(input: { transactions: RawTransaction[]; actions?: Action[]; trials?: Omit<Trial, 'daysLeft'>[]; manual?: ManualSubscription[]; today?: number; lastSyncedAt?: string | null; prepared?: PreparedAnalysis | null }): Insights;
 export function calendarEvents(insights: Insights): { uid: string; day: number; title: string; description: string; alarmDaysBefore?: number }[];
 export function verifyCancellation(item: Item, cancelDay: number, dataEnd: number): Verification;
 

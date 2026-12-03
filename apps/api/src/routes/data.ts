@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { and, eq, max, sql } from 'drizzle-orm';
 import { analyzeTransactions, buildInsights, calendarEvents, buildICS } from '@pushback/core';
 import { getAnalysis, putAnalysis } from '../lib/analysis-cache.js';
-import { accounts, connections, transactions, subscriptionActions, trials, users } from '../db/schema.js';
+import { accounts, connections, transactions, subscriptionActions, trials, manualSubscriptions, users } from '../db/schema.js';
 import { parse, notFound } from '../lib/http.js';
 import { requireUser } from '../lib/session.js';
 import { isPro } from '../lib/plan.js';
@@ -23,12 +23,19 @@ const ActionBody = z.object({
   dismissed: z.boolean().optional(),
 });
 const TrialBody = z.object({ name: z.string().trim().min(1).max(80), endsOn: isoDate, price: z.number().min(0).max(100000).nullable().optional() });
+const ManualBody = z.object({
+  name: z.string().trim().min(1).max(80),
+  amount: z.number().min(0).max(100000),
+  cadence: z.enum(['weekly', 'biweekly', 'monthly', 'quarterly', 'semiannual', 'annual']),
+  nextOn: isoDate,
+});
 const itemKey = z.string().min(1).max(200);
 
 export async function loadInsights(db: DB, userId: string) {
-  const [acts, trs, meta] = await Promise.all([
+  const [acts, trs, man, meta] = await Promise.all([
     db.select().from(subscriptionActions).where(eq(subscriptionActions.userId, userId)),
     db.select().from(trials).where(eq(trials.userId, userId)),
+    db.select().from(manualSubscriptions).where(eq(manualSubscriptions.userId, userId)),
     db.select({ at: max(connections.lastSyncedAt), n: sql<number>`(select count(*)::int from ${transactions} where ${transactions.userId} = ${userId})` })
       .from(connections).where(eq(connections.userId, userId)),
   ]);
@@ -54,6 +61,7 @@ export async function loadInsights(db: DB, userId: string) {
     today,
     actions: acts.map((a) => ({ ...a, updatedAt: a.updatedAt.toISOString() })),
     trials: trs.map((t) => ({ id: t.id, name: t.name, endsOn: t.endsOn, price: t.price })),
+    manual: man.map((m) => ({ id: m.id, name: m.name, amount: m.amount, cadence: m.cadence, nextOn: m.nextOn })),
     lastSyncedAt,
   });
 }
@@ -100,6 +108,25 @@ export async function dataRoutes(app: FastifyInstance, ctx: Ctx) {
     const id = (req.params as { id: string }).id;
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
     await db.delete(trials).where(and(eq(trials.userId, u.id), eq(trials.id, id)));
+    return { ok: true };
+  });
+
+  app.post('/api/manual', async (req) => {
+    const u = requireUser(req);
+    const body = parse(ManualBody, req.body);
+    const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(manualSubscriptions).where(eq(manualSubscriptions.userId, u.id));
+    if (n >= 300) throw notFound('Too many subscriptions. Remove some first.');
+    const [m] = await db.insert(manualSubscriptions).values({ userId: u.id, ...body }).returning();
+    return { subscription: m };
+  });
+
+  app.delete('/api/manual/:id', async (req) => {
+    const u = requireUser(req);
+    const id = (req.params as { id: string }).id;
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
+    await db.delete(manualSubscriptions).where(and(eq(manualSubscriptions.userId, u.id), eq(manualSubscriptions.id, id)));
+    // Its decision (keep / cancel / label) goes with it.
+    await db.delete(subscriptionActions).where(and(eq(subscriptionActions.userId, u.id), eq(subscriptionActions.itemKey, `manual:${id}`)));
     return { ok: true };
   });
 

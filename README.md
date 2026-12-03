@@ -33,6 +33,7 @@ Open http://localhost:8080, create an account, and link **Demo Bank** to look ar
 
 - **Plaid** (US/CA, 12,000+ institutions): create keys at dashboard.plaid.com and set `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV`. The sandbox is free; test with `user_good` / `pass_good`.
 - **SimpleFIN Bridge** (most private, about $15/year, paid by you to simplefin.org): no server setup. Paste a setup token in *Accounts → Link account*.
+- **No bank at all:** add subscriptions by hand (name, price, how often, next renewal) from *Subscriptions → Add*. They get the same renewal reminders, overlap alerts, cancel guides and letters. Useful outside Plaid's countries, or if you'd rather not link a bank.
 
 ### Sign-in
 

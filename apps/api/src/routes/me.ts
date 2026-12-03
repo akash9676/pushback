@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { and, desc, eq, ne } from 'drizzle-orm';
-import { users, sessions, connections, accounts, transactions, subscriptionActions, trials, auditEvents } from '../db/schema.js';
+import { users, sessions, connections, accounts, transactions, subscriptionActions, trials, manualSubscriptions, auditEvents } from '../db/schema.js';
 import { hashPassword, verifyPassword, passwordProblem, randomToken, sha256 } from '../lib/crypto.js';
 import { parse, badRequest, notFound, HttpError } from '../lib/http.js';
 import { requireUser } from '../lib/session.js';
@@ -114,18 +114,19 @@ export async function meRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.get('/api/me/export', strict, async (req, reply) => {
     const u = requireUser(req);
-    const [conns, accts, txs, acts, trs, events] = await Promise.all([
+    const [conns, accts, txs, acts, trs, man, events] = await Promise.all([
       db.select({ id: connections.id, provider: connections.provider, institution: connections.institution, status: connections.status, createdAt: connections.createdAt, lastSyncedAt: connections.lastSyncedAt }).from(connections).where(eq(connections.userId, u.id)),
       db.select().from(accounts).where(eq(accounts.userId, u.id)),
       db.select().from(transactions).where(eq(transactions.userId, u.id)).orderBy(transactions.postedOn),
       db.select().from(subscriptionActions).where(eq(subscriptionActions.userId, u.id)),
       db.select().from(trials).where(eq(trials.userId, u.id)),
+      db.select().from(manualSubscriptions).where(eq(manualSubscriptions.userId, u.id)),
       db.select().from(auditEvents).where(eq(auditEvents.userId, u.id)).orderBy(desc(auditEvents.createdAt)),
     ]);
     await audit(db, { userId: u.id, type: 'export', ip: req.ip });
     reply.header('content-disposition', `attachment; filename="pushback-export-${new Date().toISOString().slice(0, 10)}.json"`);
     reply.header('cache-control', 'no-store');
-    return { exportedAt: new Date(), user: publicUser(u, ctx.env), connections: conns, accounts: accts, transactions: txs, subscriptionActions: acts, trials: trs, activity: events };
+    return { exportedAt: new Date(), user: publicUser(u, ctx.env), connections: conns, accounts: accts, transactions: txs, subscriptionActions: acts, trials: trs, manualSubscriptions: man, activity: events };
   });
 
   app.delete('/api/me', strict, async (req, reply) => {

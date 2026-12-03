@@ -6,10 +6,11 @@ import { dayNumber, fail, isPro, requireUser } from './lib';
 import { logEvent } from './users';
 
 async function compute(ctx: QueryCtx, u: Doc<'users'>, today: number) {
-  const [txs, acts, trs, conns] = await Promise.all([
+  const [txs, acts, trs, man, conns] = await Promise.all([
     ctx.db.query('transactions').withIndex('by_user', (q) => q.eq('userId', u._id)).collect(),
     ctx.db.query('actions').withIndex('by_user', (q) => q.eq('userId', u._id)).collect(),
     ctx.db.query('trials').withIndex('by_user', (q) => q.eq('userId', u._id)).collect(),
+    ctx.db.query('manualSubs').withIndex('by_user', (q) => q.eq('userId', u._id)).collect(),
     ctx.db.query('connections').withIndex('by_user', (q) => q.eq('userId', u._id)).collect(),
   ]);
   const synced = Math.max(0, ...conns.map((c) => c.lastSyncedAt ?? 0));
@@ -17,13 +18,15 @@ async function compute(ctx: QueryCtx, u: Doc<'users'>, today: number) {
     transactions: txs.map((t) => ({ date: t.date, desc: t.desc, amount: t.amount, pending: t.pending, account: t.account })),
     actions: acts.map(({ _id, _creationTime, userId, updatedAt, ...a }) => ({ ...a, updatedAt: new Date(updatedAt).toISOString() })),
     trials: trs.map((t) => ({ id: t._id, name: t.name, endsOn: t.endsOn, price: t.price })),
+    manual: man.map((m) => ({ id: m._id, name: m.name, amount: m.amount, cadence: m.cadence, nextOn: m.nextOn })),
     today,
     lastSyncedAt: synced ? new Date(synced).toISOString() : null,
   });
 }
 
 /**
- * Reactive: Convex re-runs this whenever the person's transactions, decisions or trials change,
+ * Reactive: Convex re-runs this whenever the person's transactions, decisions, trials or manual
+ * subscriptions change,
  * and pushes the new result to every open tab and device. `today` comes from the client so the
  * cached result is keyed per day.
  */
@@ -85,4 +88,32 @@ export const removeTrial = mutation({ args: { id: v.id('trials') }, handler: asy
   const u = await requireUser(ctx);
   const t = await ctx.db.get(a.id);
   if (t && t.userId === u._id) await ctx.db.delete(t._id);
+} });
+
+const cadence = v.union(v.literal('weekly'), v.literal('biweekly'), v.literal('monthly'), v.literal('quarterly'), v.literal('semiannual'), v.literal('annual'));
+/** No bank needed: free on every plan, since it costs nothing to run. */
+export const addManual = mutation({
+  args: { name: v.string(), amount: v.number(), cadence, nextOn: v.string() },
+  handler: async (ctx, a) => {
+    const u = await requireUser(ctx);
+    const name = a.name.trim();
+    if (!name || name.length > 80) fail(400, 'Give the subscription a name (up to 80 characters).');
+    if (!Number.isFinite(a.amount) || a.amount < 0 || a.amount > 100000) fail(400, 'That price looks wrong.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(a.nextOn)) fail(400, 'Use YYYY-MM-DD for the next renewal.');
+    const n = (await ctx.db.query('manualSubs').withIndex('by_user', (q) => q.eq('userId', u._id)).take(300)).length;
+    if (n >= 300) fail(400, 'Too many subscriptions. Remove some first.');
+    const id = await ctx.db.insert('manualSubs', { userId: u._id, name, amount: Math.round(a.amount * 100) / 100, cadence: a.cadence, nextOn: a.nextOn });
+    await logEvent(ctx, u._id, 'subscription_added', { name });
+    return id;
+  },
+});
+
+export const removeManual = mutation({ args: { id: v.id('manualSubs') }, handler: async (ctx, a) => {
+  const u = await requireUser(ctx);
+  const m = await ctx.db.get(a.id);
+  if (!m || m.userId !== u._id) return;
+  await ctx.db.delete(m._id);
+  // Its decision (keep / cancel / label) goes with it.
+  const act = await ctx.db.query('actions').withIndex('by_user', (q) => q.eq('userId', u._id).eq('itemKey', `manual:${m._id}`)).unique();
+  if (act) await ctx.db.delete(act._id);
 } });

@@ -74,13 +74,13 @@ export const activity = query({ args: {}, handler: async (ctx) => {
 
 export const exportData = query({ args: {}, handler: async (ctx) => {
   const u = await requireUser(ctx);
-  const by = <T extends 'connections' | 'accounts' | 'transactions' | 'trials' | 'events'>(t: T) =>
+  const by = <T extends 'connections' | 'accounts' | 'transactions' | 'trials' | 'manualSubs' | 'events'>(t: T) =>
     ctx.db.query(t).withIndex('by_user' as never, (q: any) => q.eq('userId', u._id)).collect();
   const conns = (await by('connections')).map(({ secret: _s, cursor: _c, ...c }) => c); // never export credentials
   const acts = await ctx.db.query('actions').withIndex('by_user', (q) => q.eq('userId', u._id)).collect();
   return {
     exportedAt: new Date().toISOString(), user: publicUser(u), connections: conns, accounts: await by('accounts'),
-    transactions: await by('transactions'), subscriptionActions: acts, trials: await by('trials'), activity: await by('events'),
+    transactions: await by('transactions'), subscriptionActions: acts, trials: await by('trials'), manualSubscriptions: await by('manualSubs'), activity: await by('events'),
   };
 } });
 
@@ -123,7 +123,7 @@ export const deleteAccount = action({ args: { confirm: v.string() }, handler: as
 /** Deletes a user's data in batches (Convex caps writes per mutation). Returns true when done. */
 export const purge = internalMutation({ args: { userId: v.id('users') }, handler: async (ctx, a) => {
   let budget = 2000;
-  for (const t of ['transactions', 'accounts', 'connections', 'trials', 'events'] as const) {
+  for (const t of ['transactions', 'accounts', 'connections', 'trials', 'manualSubs', 'events'] as const) {
     const rows = await ctx.db.query(t).withIndex('by_user' as never, (q: any) => q.eq('userId', a.userId)).take(budget);
     for (const r of rows) await ctx.db.delete(r._id);
     budget -= rows.length;

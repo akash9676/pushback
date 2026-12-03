@@ -365,6 +365,19 @@ export function matchMerchant(desc) {
   return { merchant: null, via, text };
 }
 
+const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9+]+/g, ' ').trim();
+/**
+ * For names people type ("Claude", "Claude Max", "disney+") rather than bank descriptors: the
+ * descriptor patterns first, then the service's own name as the whole name or its first words.
+ */
+export function matchMerchantName(name) {
+  const hit = matchMerchant(name).merchant;
+  if (hit) return hit;
+  const n = normName(name);
+  if (!n) return null;
+  return MERCHANTS.find((m) => { const mn = normName(m.name); return mn.length >= 3 && (n === mn || n.startsWith(mn + ' ')); }) || null;
+}
+
 export function matchBiller(desc) {
   const raw = String(desc || '').toUpperCase();
   return BILLERS.find((b) => b.re.test(raw)) || null;

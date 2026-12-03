@@ -1,6 +1,6 @@
 // The detection engine: transactions in, subscriptions / bills / fees / alerts out.
 import {
-  matchMerchant, matchBiller, matchFee, matchPlan, isEveryday, isNonSpend, prettyName, groupKey, CATEGORIES,
+  matchMerchant, matchMerchantName, matchBiller, matchFee, matchPlan, isEveryday, isNonSpend, prettyName, groupKey, CATEGORIES,
 } from './merchants.js';
 import { dayToISO } from './statement.js';
 
@@ -382,22 +382,31 @@ export function analyze(transactions, opts = {}) {
     for (const it of found) (it.kind === 'bill' ? bills : subscriptions).push(it);
   }
 
-  subscriptions.sort((a, b) => (b.status === 'active') - (a.status === 'active') || (b.perYear || 0) - (a.perYear || 0));
+  subscriptions.sort(bySpend);
   bills.sort((a, b) => (b.perYear || 0) - (a.perYear || 0));
   seenOnce.sort((a, b) => b.amount - a.amount);
-
-  const active = subscriptions.filter((s) => s.status === 'active');
-  const services = summarizeServices([...active, ...bills.filter((b) => b.status === 'active' && b.usage)]);
-  const alerts = buildAlerts({ subscriptions, bills, fees, seenOnce, today, dataEnd, services });
-  const ai = services.filter((x) => x.category === 'ai');
-  const feeTotal = round2(fees.reduce((s, f) => s + f.amount, 0));
 
   return {
     range: { start: dayToISO(dataStart), end: dayToISO(dataEnd), days: spanDays, months: Math.max(1, Math.round(spanDays / 30.44)) },
     counts: { transactions: txs.length, spend: spendCount },
-    subscriptions, bills, seenOnce, services,
+    subscriptions, bills, seenOnce,
     fees: fees.map((f) => ({ date: f.date, day: f.day, amount: round2(f.amount), desc: f.desc, type: f.fee.id, name: f.fee.name, tip: f.fee.tip })),
-    feeTotal,
+    ...summarize({ subscriptions, bills, seenOnce, fees, today, dataEnd }),
+    warnings: spanDays < 60 ? ['This covers less than 2 months. Add more statements to catch monthly charges reliably, and at least 12 months to catch yearly renewals.'] : spanDays < 330 ? ['Yearly renewals only show up if your statements cover a full year. Add older statements to catch them.'] : [],
+  };
+}
+
+const bySpend = (a, b) => (b.status === 'active') - (a.status === 'active') || (b.perYear || 0) - (a.perYear || 0);
+
+/** Services, alerts and totals for a set of items. analyze() uses it, and so do manual entries. */
+export function summarize({ subscriptions, bills, seenOnce, fees, today, dataEnd }) {
+  const active = subscriptions.filter((s) => s.status === 'active');
+  const services = summarizeServices([...active, ...bills.filter((b) => b.status === 'active' && b.usage)]);
+  const alerts = buildAlerts({ subscriptions, bills, fees, seenOnce, today, dataEnd, services });
+  const ai = services.filter((x) => x.category === 'ai');
+  return {
+    services,
+    feeTotal: round2(fees.reduce((s, f) => s + f.amount, 0)),
     alerts,
     totals: {
       activeCount: active.length,
@@ -406,8 +415,61 @@ export function analyze(transactions, opts = {}) {
       billsPerYear: round2(bills.filter((b) => b.status === 'active').reduce((s, x) => s + (x.perYear || 0), 0)),
       ai: { services: ai.length, seats: ai.reduce((n, x) => n + x.seats, 0), perMonth: round2(ai.reduce((n, x) => n + x.perMonth, 0)), perYear: round2(ai.reduce((n, x) => n + x.perYear, 0)) },
     },
-    warnings: spanDays < 60 ? ['This covers less than 2 months. Add more statements to catch monthly charges reliably, and at least 12 months to catch yearly renewals.'] : spanDays < 330 ? ['Yearly renewals only show up if your statements cover a full year. Add older statements to catch them.'] : [],
   };
+}
+
+/**
+ * The k-th renewal after an anchor date. Monthly-style plans keep the anchor's day of the month
+ * (clamped in short months, so Aug 31 renews Sep 30, then Oct 31), not every 30.44 days.
+ */
+const MONTHS_PER = { monthly: 1, bimonthly: 2, quarterly: 3, semiannual: 6, annual: 12 };
+function renewal(anchorISO, cadence, k) {
+  const [y, m, d] = anchorISO.split('-').map(Number);
+  const months = MONTHS_PER[cadence.id];
+  if (!months) return Math.floor(Date.UTC(y, m - 1, d) / 86400000) + k * Math.round(cadence.days);
+  const t = new Date(Date.UTC(y, m - 1 + k * months, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  return Math.floor(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), Math.min(d, last)) / 86400000);
+}
+
+/**
+ * Subscriptions someone typed in instead of linking a bank: name, price, how often, next renewal.
+ * They become ordinary items (cancel guides, plans, renewals, overlap alerts), marked manual.
+ * @param {{id:string, name:string, amount:number, cadence:string, nextOn:string, startedOn?:string|null}[]} list
+ */
+export function manualItems(list, today) {
+  return list.map((e) => {
+    const cadence = CADENCES.find((c) => c.id === e.cadence) || CADENCES.find((c) => c.id === 'monthly');
+    const merchant = matchMerchantName(e.name);
+    let k = 0;
+    while (renewal(e.nextOn, cadence, k) < today && k < 5000) k++;
+    const next = renewal(e.nextOn, cadence, k);
+    const prev = renewal(e.nextOn, cadence, k - 1);
+    const amount = round2(e.amount);
+    const category = merchant ? merchant.cat : 'other';
+    return {
+      id: 'manual:' + e.id,
+      name: e.name.trim() || (merchant ? merchant.name : 'Subscription'),
+      merchant: merchant || null, biller: null, via: null,
+      category, categoryLabel: CATEGORIES[category] || 'Other',
+      kind: 'subscription',
+      cadence: { id: cadence.id, label: cadence.label, short: cadence.short, days: cadence.days, perYear: cadence.perYear },
+      charges: [], count: 0, amount, perYear: round2(amount * cadence.perYear), total: 0,
+      firstDate: e.startedOn || dayToISO(prev), lastDate: dayToISO(prev), lastDay: prev,
+      nextDay: next, nextDate: dayToISO(next),
+      status: 'active', confidence: 'high',
+      priceChanges: [], hikes: [], trial: null, duplicates: [], variable: false,
+      usage: false, plan: matchPlan(merchant, amount, cadence.id), seat: null, account: null,
+      billingDay: Number(dayToISO(next).slice(8, 10)), sample: 'Added by you', manual: true,
+    };
+  });
+}
+
+/** Merge manual entries into an analysis and recompute what depends on the full list. */
+export function withManual(analysis, list, today, dataEnd) {
+  if (!list || !list.length) return analysis;
+  const subscriptions = [...analysis.subscriptions, ...manualItems(list, today)].sort(bySpend);
+  return { ...analysis, subscriptions, ...summarize({ ...analysis, subscriptions, today, dataEnd }) };
 }
 
 function fmtPlain(n) { return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }

@@ -152,6 +152,31 @@ test('link Demo Bank → insights with seats, decisions, verification and calend
   assert.equal(r.json().services.find((s: any) => s.id === 'claude').seats, 2, 're-sync does not duplicate');
 });
 
+test('manual subscriptions: no bank needed, private, and removable', async () => {
+  const a = await signedUp('manual@example.com');
+  const m = await signedUp('manual-other@example.com');
+  let r = await a.send('POST', '/api/manual', { name: 'Claude Max', amount: 100, cadence: 'monthly', nextOn: '2030-01-15' });
+  assert.equal(r.statusCode, 200, r.body);
+  const id = r.json().subscription.id;
+  assert.equal((await a.send('POST', '/api/manual', { name: 'X', amount: -1, cadence: 'monthly', nextOn: '2030-01-15' })).statusCode, 400);
+  assert.equal((await a.send('POST', '/api/manual', { name: 'X', amount: 1, cadence: 'daily', nextOn: '2030-01-15' })).statusCode, 400);
+  let ins = (await a.get('/api/insights')).json();
+  assert.equal(ins.subscriptions.length, 1);
+  assert.equal(ins.subscriptions[0].merchant.id, 'claude');
+  assert.equal(ins.totals.perYear, 1200);
+  await a.send('PUT', `/api/actions/${encodeURIComponent('manual:' + id)}`, { decision: 'cancel', cancelledOn: '2026-12-01' });
+  assert.equal((await a.get('/api/insights')).json().totals.saved.perYear, 1200);
+  // Someone else can't see or delete it.
+  assert.equal((await m.get('/api/insights')).json().subscriptions.length, 0);
+  await m.send('DELETE', `/api/manual/${id}`);
+  assert.equal((await a.get('/api/insights')).json().subscriptions.length, 1);
+  r = await a.send('DELETE', `/api/manual/${id}`);
+  assert.equal(r.statusCode, 200);
+  ins = (await a.get('/api/insights')).json();
+  assert.equal(ins.subscriptions.length, 0);
+  assert.equal(ins.totals.saved.perYear, 0);
+});
+
 test('people cannot see or touch each other’s data', async () => {
   const a = await signedUp('alice@example.com');
   const m = await signedUp('mallory@example.com');

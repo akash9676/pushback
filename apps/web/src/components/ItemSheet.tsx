@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { AnimatePresence, m } from 'motion/react';
-import { ArrowUpRight, CircleCheck, Clock, Copy, Mail, TriangleAlert, Check, Undo2, EyeOff, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, CircleCheck, Clock, Copy, Mail, TriangleAlert, Check, Undo2, EyeOff, TrendingUp, Trash2 } from 'lucide-react';
 import { buildLetter, LETTERS, type LetterKind } from '@pushback/core';
-import { useInsights, useItemAction, useMe } from '../api';
+import { api, keys, useAct, useInsights, useItemAction, useMe } from '../api';
 import type { Item } from '../api/types';
 import { money, shortDate, longDate, todayISO, ordinal } from '../lib/format';
 import { cn } from '../lib/cn';
@@ -84,6 +84,17 @@ function VerificationBanner({ item }: { item: Item }) {
       </div>
     );
   }
+  if (v.state === 'confirmed' && item.manual) {
+    return (
+      <div className="flex gap-3 rounded-xl bg-pos-bg p-4 text-pos">
+        <CircleCheck className="mt-0.5 size-4 shrink-0" />
+        <div className="text-sm">
+          <p className="font-medium">Cancelled</p>
+          <p className="mt-0.5 opacity-90">You cancelled on {longDate(item.action.cancelledOn)}, so it counts toward what you’ve saved. With no bank linked, check your next statement to be sure the charges stopped.</p>
+        </div>
+      </div>
+    );
+  }
   if (v.state === 'confirmed') {
     return (
       <div className="flex gap-3 rounded-xl bg-pos-bg p-4 text-pos">
@@ -144,7 +155,7 @@ function CancelFlow({ item }: { item: Item }) {
       )}
       <div className="rounded-xl bg-surface p-4 hairline">
         <p className="text-sm font-medium">Done? Log it as proof</p>
-        <p className="mt-0.5 text-[13px] text-muted">The date and confirmation number go into any letter you send later. Pushback then watches your bank to make sure the charges stop.</p>
+        <p className="mt-0.5 text-[13px] text-muted">The date and confirmation number go into any letter you send later. {item.manual ? 'Pushback then counts it toward what you’ve saved.' : 'Pushback then watches your bank to make sure the charges stop.'}</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <label className="space-y-1 text-[12px] text-muted">Cancelled on<Input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} /></label>
           <label className="space-y-1 text-[12px] text-muted">How
@@ -155,7 +166,7 @@ function CancelFlow({ item }: { item: Item }) {
           <label className="space-y-1 text-[12px] text-muted">Confirmation # <Input value={confirmation} onChange={(e) => setConfirmation(e.target.value)} placeholder="Optional" /></label>
         </div>
         <Button className="mt-4" variant="primary" icon={<Check className="size-4" />}
-          onClick={() => { save.mutate({ decision: 'cancel', cancelledOn: date, method, confirmation: confirmation || null }); toast({ tone: 'ok', text: `Logged. Watching for the next ${item.name} charge.` }); }}>
+          onClick={() => { save.mutate({ decision: 'cancel', cancelledOn: date, method, confirmation: confirmation || null }); toast({ tone: 'ok', text: item.manual ? `Logged ${item.name} as cancelled` : `Logged. Watching for the next ${item.name} charge.` }); }}>
           I cancelled it
         </Button>
       </div>
@@ -217,7 +228,10 @@ export function ItemDetail({ item, onClose }: { item: Item; onClose: () => void 
   const act = useItemAction(item.id);
   const decision = item.action?.decision ?? null;
   const [mode, setMode] = useState<'cancel' | null>(null);
+  const remove = useAct((id: string) => api.removeManual(id), [keys.insights]);
   const v = item.verification;
+  // Manual entries keep the name the person typed ("Claude Max"); detected ones use the service name.
+  const title = item.manual ? item.name : item.merchant?.name || item.name;
   const statusBadge = v?.state === 'charged-after-cancel' ? <Badge tone="neg">Charged after cancel</Badge>
     : v?.state === 'confirmed' ? <Badge tone="pos">Stopped</Badge>
     : v?.state === 'watching' ? <Badge>Cancelling</Badge>
@@ -227,9 +241,9 @@ export function ItemDetail({ item, onClose }: { item: Item; onClose: () => void 
     <div className="pb-10">
       <div className="border-b border-line px-5 pb-5 pt-6 sm:px-6">
         <div className="flex items-start gap-3.5 pr-8">
-          <Monogram name={item.merchant?.name || item.name} size={44} />
+          <Monogram name={title} size={44} />
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[19px] font-semibold tracking-tight">{item.merchant?.name || item.name}</h2>
+            <h2 className="truncate text-[19px] font-semibold tracking-tight">{title}</h2>
             <p className="truncate text-[13px] text-muted">{subtitle(item) || item.categoryLabel}</p>
           </div>
         </div>
@@ -241,6 +255,7 @@ export function ItemDetail({ item, onClose }: { item: Item; onClose: () => void 
             {item.hikes.length > 0 && <Badge tone="warn"><TrendingUp className="size-3" />Price up</Badge>}
             {item.trial && <Badge tone="warn">Trial ended</Badge>}
             {item.confidence === 'low' && <Badge>Possible</Badge>}
+            {item.manual && <Badge>Added by you</Badge>}
           </span>
         </div>
       </div>
@@ -251,7 +266,7 @@ export function ItemDetail({ item, onClose }: { item: Item; onClose: () => void 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Fact label="Next charge" value={item.nextDate && !(v && v.state !== 'charged-after-cancel') ? shortDate(item.nextDate) : '—'} />
           <Fact label="Per year" value={money(item.perYear)} />
-          <Fact label="Paid so far" value={money(item.total, { cents: false })} />
+          {item.manual ? <Fact label="Per month" value={money((item.perYear ?? 0) / 12)} /> : <Fact label="Paid so far" value={money(item.total, { cents: false })} />}
           <Fact label={item.billingDay ? 'Bills on the' : 'Charges'} value={item.billingDay ? ordinal(item.billingDay) : String(item.count)} />
         </div>
         {item.account && <p className="-mt-4 text-[12px] text-muted">Charged to {item.account} · since {shortDate(item.firstDate)}</p>}
@@ -302,12 +317,17 @@ export function ItemDetail({ item, onClose }: { item: Item; onClose: () => void 
         </section>
 
         <div className="flex flex-wrap gap-2 border-t border-line pt-5">
-          <Button size="sm" variant="ghost" icon={<EyeOff className="size-3.5" />}
+          {item.manual ? (
+            <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} loading={remove.isPending}
+              onClick={() => remove.mutate(item.id.slice('manual:'.length), { onSuccess: () => { onClose(); toast({ tone: 'ok', text: `Removed ${item.name}` }); } })}>
+              Remove it
+            </Button>
+          ) : <Button size="sm" variant="ghost" icon={<EyeOff className="size-3.5" />}
             onClick={() => { act.mutate({ dismissed: true }); onClose(); toast({ tone: 'ok', text: `Hidden ${item.name}`, action: { label: 'Undo', run: () => act.mutate({ dismissed: false }) } }); }}>
             Not a subscription? Hide it
-          </Button>
+          </Button>}
         </div>
-        <p className="text-[12px] text-faint">Shows on your statement as “{item.sample}”.</p>
+        {!item.manual && <p className="text-[12px] text-faint">Shows on your statement as “{item.sample}”.</p>}
       </div>
     </div>
   );
