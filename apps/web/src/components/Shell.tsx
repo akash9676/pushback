@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import { m } from 'motion/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { House, Layers, Landmark, Settings, LogOut, Moon, Sun, Monitor, ArrowUpRight } from 'lucide-react';
+import { House, Layers, Landmark, Settings, LogOut, Moon, Sun, Monitor, ArrowUpRight, Gem } from 'lucide-react';
 import { api, IS_DEMO, useMe } from '../api';
 import { cn } from '../lib/cn';
 import { Logo, spring, REPO_URL, GithubMark } from './ui';
@@ -91,6 +91,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <button onClick={signOut} title="Sign out" aria-label="Sign out" className="grid size-8 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink"><LogOut className="size-4" /></button>
             </div>
           )}
+          <NavLink to="/pricing" className="flex items-center gap-2 px-1.5 text-[12px] text-muted hover:text-ink"><Gem className="size-3.5" />Plans and pricing</NavLink>
           <a href={REPO_URL} target="_blank" rel="noreferrer" className="flex items-center gap-2 px-1.5 text-[12px] text-faint hover:text-muted"><GithubMark className="size-3.5" />Open source · MIT</a>
         </div>
       </aside>

@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { m } from 'motion/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Check, Copy, Lock, Server } from 'lucide-react';
-import { api, IS_DEMO, keys, useConfig } from '../api';
+import { api, IS_DEMO, keys, useConfig, useMe } from '../api';
 import { PRO_FEATURES } from '../components/Plan';
 import { cn } from '../lib/cn';
 import { Button, Logo, Monogram, Badge, REPO_URL, GithubMark, ease, spring } from '../components/ui';
@@ -28,8 +28,14 @@ const GAPS = [
   ['Bank fees you can ask back', 'Overdraft, foreign transaction and late fees, with a short script for asking the bank to refund them.'],
 ];
 
-export function Landing() {
+/** The app uses hash routing (#/path), so in-page links scroll by id instead of changing the hash. */
+function jump(id: string) {
+  return (e: MouseEvent) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+}
+
+export function Landing({ section }: { section?: 'pricing' } = {}) {
   const nav = useNavigate();
+  const { data: me } = useMe();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -43,6 +49,12 @@ export function Landing() {
   const { data: config } = useConfig();
   const billing = config?.billing?.enabled ? config.billing : null;
   const showPricing = IS_DEMO || !!billing;
+  // /pricing opens the page scrolled to the plans.
+  useEffect(() => {
+    if (!section || !showPricing) return;
+    const t = setTimeout(() => document.getElementById(section)?.scrollIntoView({ block: 'start' }), 50);
+    return () => clearTimeout(t);
+  }, [section, showPricing]);
   const cmd = 'git clone https://github.com/akash9676/pushback && cd pushback && docker compose up -d';
 
   return (
@@ -51,10 +63,11 @@ export function Landing() {
       <header className="mx-auto flex h-16 max-w-[1080px] items-center justify-between px-4 sm:px-6">
         <Logo />
         <div className="flex items-center gap-2">
-          {showPricing && <a href="#pricing" className="hidden h-9 items-center rounded-lg px-3 text-sm text-muted hover:text-ink sm:inline-flex">Pricing</a>}
+          {showPricing && <a href="#/pricing" onClick={jump('pricing')} className="hidden h-9 items-center rounded-lg px-3 text-sm text-muted hover:text-ink sm:inline-flex">Pricing</a>}
           <ThemeToggle className="hidden sm:inline-flex" />
           <a href={REPO_URL} target="_blank" rel="noreferrer" className="grid size-9 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink" aria-label="Source code on GitHub"><GithubMark className="size-4" /></a>
-          {!IS_DEMO && <Link to="/signin"><Button size="sm" variant="ghost">Sign in</Button></Link>}
+          {me ? <Link to="/"><Button size="sm" variant="primary">Open app<ArrowRight className="size-3.5" /></Button></Link>
+            : !IS_DEMO && <Link to="/signin"><Button size="sm" variant="ghost">Sign in</Button></Link>}
         </div>
       </header>
 
@@ -68,7 +81,9 @@ export function Landing() {
             Link your bank and Pushback finds every recurring charge, including the forgotten ones, the price hikes, and that second Claude seat. It walks you through cancelling, then checks your bank to make sure the charges stopped.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            {IS_DEMO ? (
+            {me ? (
+              <Link to="/"><Button variant="primary" size="lg">Open your dashboard<ArrowRight className="size-4" /></Button></Link>
+            ) : IS_DEMO ? (
               <Button variant="primary" size="lg" onClick={tryDemo} loading={busy} icon={!busy && <ArrowRight className="size-4" />} className="flex-row-reverse">Try the live demo</Button>
             ) : (
               <>
@@ -76,9 +91,9 @@ export function Landing() {
                 <Link to="/signin"><Button size="lg">Sign in</Button></Link>
               </>
             )}
-            <a href="#self-host"><Button size="lg" variant="ghost" icon={<Server className="size-4" />}>Self-host it</Button></a>
+            <a href="#/home" onClick={jump('self-host')}><Button size="lg" variant="ghost" icon={<Server className="size-4" />}>Self-host it</Button></a>
           </div>
-          {IS_DEMO && <p className="mt-3 text-[13px] text-muted">No sign-up. Uses Demo Bank with two years of made-up transactions.</p>}
+          {IS_DEMO && !me && <p className="mt-3 text-[13px] text-muted">No sign-up. Uses Demo Bank with two years of made-up transactions.</p>}
         </m.div>
 
         <m.div initial={{ opacity: 0, y: 24, rotate: 1.5 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ ...spring, delay: 0.15 }} className="relative">
@@ -196,7 +211,7 @@ function Pricing({ billing }: { billing: { monthly: string; yearly: string | nul
     {
       name: 'Self-hosted', price: 'Free', per: 'forever', blurb: 'The whole app on your own server. Your data never leaves it.',
       features: ['Unlimited banks and sync', 'Calendar feed, letters, everything', 'Bring your own Plaid or SimpleFIN', 'One command with Docker'],
-      cta: <a href="#self-host"><Button className="w-full" icon={<Server className="size-4" />}>Self-host it</Button></a>,
+      cta: <a href="#/home" onClick={jump('self-host')}><Button className="w-full" icon={<Server className="size-4" />}>Self-host it</Button></a>,
     },
     {
       name: 'Cloud', price: '$0', per: '', blurb: 'We run it for you. Good for one card or a quick look.',

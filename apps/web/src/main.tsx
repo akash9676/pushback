@@ -101,6 +101,9 @@ createRoot(document.getElementById('root')!).render(
               <Suspense fallback={<Boot />}>
                 <Routes>
                   <Route path="/" element={<Home />} />
+                  {/* The public landing page, reachable even when signed in. */}
+                  <Route path="/home" element={<Landing />} />
+                  <Route path="/pricing" element={<Landing section="pricing" />} />
                   <Route path="/signin" element={<PublicOnly><Auth mode="signin" /></PublicOnly>} />
                   <Route path="/signup" element={<PublicOnly><Auth mode="signup" /></PublicOnly>} />
                   <Route path="/subscriptions" element={<Private><Subscriptions /></Private>} />

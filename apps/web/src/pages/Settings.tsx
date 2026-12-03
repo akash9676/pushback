@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Copy, Download, LogOut, Monitor, Smartphone, Trash2, Check, KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CalendarClock, Copy, Download, LogOut, Monitor, Smartphone, Trash2, Check, KeyRound, ShieldCheck } from 'lucide-react';
 import { api, keys, useAct, useMe, IS_DEMO, IS_CLOUD } from '../api';
 import { ApiError, type SessionInfo } from '../api/types';
 import { Badge, Button, Card, Dialog, Field, Input, Skeleton, useToast } from '../components/ui';
@@ -102,9 +102,16 @@ export function Settings() {
   return (
     <Page title="Settings" subtitle={me.email}>
       <Card className="px-5 py-7 sm:px-8">
-        {me.plan?.billing && (
+        {me.plan?.billing ? (
           <Section title="Plan" desc={me.plan.tier === 'pro' ? 'You’re on Pushback Pro.' : 'Pro adds the features that cost money to host.'}>
             <PlanPanel plan={me.plan} />
+          </Section>
+        ) : (
+          <Section title="Plan" desc={IS_DEMO ? 'The demo has every feature unlocked.' : 'Self-hosted: every feature is unlocked, free.'}>
+            <div className="space-y-3">
+              <p className="flex items-center gap-2 text-sm"><Badge tone="ink">{IS_DEMO ? 'Demo' : 'Self-hosted'}</Badge>Unlimited banks, background sync, calendar feed.</p>
+              <Link to="/pricing" className="inline-flex items-center gap-1 text-sm font-medium underline-offset-4 hover:underline">Compare plans<ArrowRight className="size-3.5" /></Link>
+            </div>
           </Section>
         )}
         <Section title="Profile" desc="Your name and card details fill in cancellation and dispute letters. We never store full card numbers.">
