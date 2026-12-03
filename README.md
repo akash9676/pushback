@@ -50,6 +50,10 @@ DATABASE_URL=postgres://… npm start   # or a real PostgreSQL
 
 Development: `npm run dev -w @pushback/api` and `npm run dev -w @pushback/web` (Vite proxies `/api` to :8080).
 
+## Hosting it for other people
+
+Pushback follows the Obsidian model: the app is free, and a hosted copy can sell a Pro plan. Set the `STRIPE_*` variables and the server shows a free plan (1 bank, manual sync) and a Pro plan ($4/month: up to 25 banks, background sync, calendar feed) through Stripe Checkout. Without those variables, which is the normal self-hosted case, there are no plans or limits. See [docs/HOSTING.md](docs/HOSTING.md) for the launch checklist.
+
 ## Security model
 
 - Passwords: Argon2id (OWASP parameters). Login always runs one hash, so response time doesn't reveal which emails have accounts. Per-email lockout and per-IP rate limits apply.

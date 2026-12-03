@@ -3,7 +3,9 @@ import { Link, useNavigate } from 'react-router';
 import { m } from 'motion/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Check, Copy, Lock, Server } from 'lucide-react';
-import { api, IS_DEMO, keys } from '../api';
+import { api, IS_DEMO, keys, useConfig } from '../api';
+import { PRO_FEATURES } from '../components/Plan';
+import { cn } from '../lib/cn';
 import { Button, Logo, Monogram, Badge, REPO_URL, GithubMark, ease, spring } from '../components/ui';
 import { DemoBanner, ThemeToggle } from '../components/Shell';
 
@@ -38,14 +40,18 @@ export function Landing() {
     await qc.invalidateQueries({ queryKey: keys.me });
     nav('/');
   };
+  const { data: config } = useConfig();
+  const billing = config?.billing?.enabled ? config.billing : null;
+  const showPricing = IS_DEMO || !!billing;
   const cmd = 'git clone https://github.com/akash9676/pushback && cd pushback && docker compose up -d';
 
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh overflow-x-clip">
       <DemoBanner />
       <header className="mx-auto flex h-16 max-w-[1080px] items-center justify-between px-4 sm:px-6">
         <Logo />
         <div className="flex items-center gap-2">
+          {showPricing && <a href="#pricing" className="hidden h-9 items-center rounded-lg px-3 text-sm text-muted hover:text-ink sm:inline-flex">Pricing</a>}
           <ThemeToggle className="hidden sm:inline-flex" />
           <a href={REPO_URL} target="_blank" rel="noreferrer" className="grid size-9 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink" aria-label="Source code on GitHub"><GithubMark className="size-4" /></a>
           {!IS_DEMO && <Link to="/signin"><Button size="sm" variant="ghost">Sign in</Button></Link>}
@@ -137,6 +143,8 @@ export function Landing() {
         </div>
       </section>
 
+      {showPricing && <Pricing billing={billing} />}
+
       <section id="self-host" className="border-t border-line">
         <div className="mx-auto grid max-w-[1080px] gap-10 px-4 py-20 sm:px-6 md:grid-cols-2">
           <div>
@@ -172,5 +180,60 @@ export function Landing() {
         </div>
       </footer>
     </div>
+  );
+}
+
+/** Where the hosted service lives. On the hosted instance itself that's here; on the demo site it's configured at build time. */
+const CLOUD_URL = (import.meta.env.VITE_CLOUD_URL as string | undefined)?.replace(/\/$/, '') || '';
+
+function Pricing({ billing }: { billing: { monthly: string; yearly: string | null; freeConnections: number } | null }) {
+  const monthly = billing?.monthly ?? ((import.meta.env.VITE_PRO_MONTHLY as string | undefined) || '$4');
+  const yearly = billing ? billing.yearly : ((import.meta.env.VITE_PRO_YEARLY as string | undefined) || '$36');
+  const freeBanks = billing?.freeConnections ?? 1;
+  // On the hosted instance, sign up right here. On the demo site, go to the hosted instance if there is one.
+  const signup = billing ? '#/signup' : CLOUD_URL ? `${CLOUD_URL}/#/signup` : null;
+  const plans = [
+    {
+      name: 'Self-hosted', price: 'Free', per: 'forever', blurb: 'The whole app on your own server. Your data never leaves it.',
+      features: ['Unlimited banks and sync', 'Calendar feed, letters, everything', 'Bring your own Plaid or SimpleFIN', 'One command with Docker'],
+      cta: <a href="#self-host"><Button className="w-full" icon={<Server className="size-4" />}>Self-host it</Button></a>,
+    },
+    {
+      name: 'Cloud', price: '$0', per: '', blurb: 'We run it for you. Good for one card or a quick look.',
+      features: [`${freeBanks} bank connection${freeBanks === 1 ? '' : 's'}`, 'Sync when you press the button', 'Every insight, cancel guide and letter', 'Export or delete any time'],
+      cta: signup ? <a href={signup}><Button className="w-full">Create free account</Button></a> : <Button className="w-full" disabled>Coming soon</Button>,
+    },
+    {
+      name: 'Cloud Pro', price: monthly, per: 'a month', note: yearly ? `or ${yearly} a year` : null, featured: true, blurb: 'Everything kept up to date without lifting a finger.',
+      features: PRO_FEATURES,
+      cta: signup ? <a href={signup}><Button variant="primary" className="w-full !bg-bg !text-ink">Start with Pro</Button></a> : <Button className="w-full" disabled>Coming soon</Button>,
+    },
+  ];
+  return (
+    <section id="pricing" className="border-t border-line">
+      <div className="mx-auto max-w-[1080px] px-4 py-20 sm:px-6">
+        <h2 className="max-w-[24ch] text-[28px] font-semibold leading-tight tracking-[-0.03em] sm:text-[34px]">Free to own. Pay only if we host it.</h2>
+        <p className="mt-4 max-w-[60ch] text-[15px] leading-relaxed text-ink-2">
+          It’s the same open-source app either way. Paying for the cloud saves you running a server, and it keeps the project independent: no ads and no selling data, ever.
+        </p>
+        <div className="mt-10 grid gap-4 md:grid-cols-3">
+          {plans.map((p) => (
+            <div key={p.name} className={cn('flex flex-col rounded-2xl p-6', p.featured ? 'bg-ink text-bg shadow-pop' : 'bg-surface shadow-card hairline')}>
+              <p className="text-sm font-medium">{p.name}</p>
+              <p className="mt-4 flex items-baseline gap-1.5">
+                <span className="num text-[34px] font-semibold tracking-tight">{p.price}</span>
+                {p.per && <span className={cn('text-sm', p.featured ? 'opacity-60' : 'text-muted')}>{p.per}</span>}
+              </p>
+              <p className={cn('h-5 text-[13px]', p.featured ? 'opacity-60' : 'text-muted')}>{p.note}</p>
+              <p className={cn('mt-3 text-[14px] leading-relaxed', p.featured ? 'opacity-80' : 'text-ink-2')}>{p.blurb}</p>
+              <ul className="mb-6 mt-5 space-y-2 text-[14px]">
+                {p.features.map((f) => <li key={f} className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0" strokeWidth={2.2} />{f}</li>)}
+              </ul>
+              <div className="mt-auto">{p.cta}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }

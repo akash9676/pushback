@@ -1,4 +1,4 @@
-import { loadEnv } from './env.js';
+import { loadEnv, billingEnabled } from './env.js';
 import { openDatabase } from './db/index.js';
 import { buildApp } from './app.js';
 import { startScheduler } from './services/sync.js';
@@ -7,7 +7,7 @@ const env = loadEnv();
 const { db, close, kind } = await openDatabase(env);
 const { app, ctx } = await buildApp(env, db);
 
-const stopSync = startScheduler(db, { plaid: ctx.plaid, simplefin: ctx.simplefin, vault: ctx.vault }, env.SYNC_HOURS, app.log);
+const stopSync = startScheduler(db, { plaid: ctx.plaid, simplefin: ctx.simplefin, vault: ctx.vault }, env.SYNC_HOURS, app.log, { proOnly: billingEnabled(env) });
 const purge = setInterval(() => { ctx.sessions.purgeExpired().catch(() => undefined); }, 6 * 3_600_000);
 purge.unref();
 

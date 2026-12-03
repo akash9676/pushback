@@ -5,6 +5,18 @@ export interface Config {
   mode: 'server' | 'demo';
   auth: { password: boolean; workos: boolean; signup: boolean };
   providers: { plaid: string | null; simplefin: boolean; demo: boolean };
+  /** Only on a paid hosted instance. Self-hosted servers and the demo have everything unlocked. */
+  billing?: { enabled: true; monthly: string; yearly: string | null; freeConnections: number } | { enabled: false };
+}
+
+export interface Plan {
+  tier: 'free' | 'pro';
+  billing: boolean;
+  status: string | null;
+  renewsAt: string | null;
+  cancelsAtPeriodEnd: boolean;
+  canManage: boolean;
+  connectionLimit: number;
 }
 
 export interface User {
@@ -18,6 +30,8 @@ export interface User {
   emailVerified: boolean;
   calendar: boolean;
   createdAt: string;
+  /** Missing (demo) means everything is unlocked. */
+  plan?: Plan;
 }
 
 export interface BankAccount { id: string; name: string; mask: string | null; type: string | null; currency: string | null; balance: number | null }
@@ -68,6 +82,8 @@ export interface Api {
   disableCalendarFeed(): Promise<void>;
   exportData(): Promise<Blob>;
   deleteAccount(confirm: string, password?: string): Promise<void>;
+  checkout(interval: 'month' | 'year'): Promise<{ url: string }>;
+  billingPortal(): Promise<{ url: string }>;
 }
 
 export class ApiError extends Error {

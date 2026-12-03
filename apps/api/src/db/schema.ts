@@ -17,8 +17,17 @@ export const users = pgTable('users', {
   /** Letter details (name on card, last 4, card type). Never card numbers. */
   preferences: jsonb('preferences').$type<{ letterName?: string; last4?: string; cardType?: 'credit' | 'debit' }>().notNull().default({}),
   calendarToken: text('calendar_token'),
+  /** Only meaningful when billing is on (hosted). Self-hosted instances treat everyone as Pro. */
+  plan: text('plan', { enum: ['free', 'pro'] }).notNull().default('free'),
+  /** Stripe subscription status, e.g. active, trialing, past_due, canceled. */
+  planStatus: text('plan_status'),
+  planRenewsAt: timestamp('plan_renews_at', { withTimezone: true }),
+  planCancelsAtPeriodEnd: boolean('plan_cancels_at_period_end').notNull().default(false),
+  stripeCustomerId: text('stripe_customer_id'),
+  stripeSubscriptionId: text('stripe_subscription_id'),
   createdAt: created(),
 }, (t) => [
+  uniqueIndex('users_stripe_customer_idx').on(t.stripeCustomerId),
   uniqueIndex('users_email_idx').on(sql`lower(${t.email})`),
   uniqueIndex('users_calendar_idx').on(t.calendarToken),
   uniqueIndex('users_workos_idx').on(t.workosId),

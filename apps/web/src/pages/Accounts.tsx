@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { m, AnimatePresence } from 'motion/react';
 import { ArrowUpRight, Building2, Check, CircleAlert, FlaskConical, KeyRound, Landmark, Plus, RefreshCw, ShieldCheck, Trash2, ChevronRight, ArrowLeft } from 'lucide-react';
 import { api, keys, useAct, useConfig, useConnections, IS_DEMO } from '../api';
@@ -46,6 +46,7 @@ function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [upsell, setUpsell] = useState(false);
   useEffect(() => { if (open) { setStep('pick'); setError(null); setToken(''); } }, [open]);
   const link = useAct(async (fn: () => Promise<{ ok: boolean; error?: string } | null>) => fn(), [keys.connections, keys.insights]);
   const hasDemo = conns?.some((c) => c.provider === 'demo');
@@ -58,7 +59,7 @@ function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
         if (r.ok) { toast({ tone: 'ok', text: 'Linked. Finding your subscriptions…' }); onClose(); nav('/'); }
         else setError(r.error || 'Linked, but the first sync failed. Try Sync in a minute.');
       },
-      onError: (e) => setError(e instanceof ApiError ? e.message : (e as Error).message),
+      onError: (e) => { setUpsell(e instanceof ApiError && e.status === 402); setError(e instanceof ApiError ? e.message : (e as Error).message); },
       onSettled: () => setBusy(null),
     });
   };
@@ -105,7 +106,7 @@ function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
                 </button>
               ))}
             </div>
-            {error && <p className="mt-4 flex gap-2 rounded-lg bg-neg-bg px-3 py-2 text-[13px] text-neg" role="alert"><CircleAlert className="mt-0.5 size-3.5 shrink-0" />{error}</p>}
+            {error && <p className="mt-4 flex gap-2 rounded-lg bg-neg-bg px-3 py-2 text-[13px] text-neg" role="alert"><CircleAlert className="mt-0.5 size-3.5 shrink-0" /><span>{error}{upsell && <> <Link to="/settings" className="font-medium underline underline-offset-2">See Pro</Link></>}</span></p>}
             <p className="mt-5 flex items-center gap-1.5 text-[12px] text-faint"><ShieldCheck className="size-3.5" />Bank credentials are encrypted at rest with your server’s key.</p>
           </m.div>
         ) : (
@@ -117,7 +118,7 @@ function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
               <li>3. Paste it below. It works once, and Pushback stores the resulting access encrypted.</li>
             </ol>
             <Field label="Setup token">{(id) => <Input id={id} value={token} onChange={(e) => setToken(e.target.value)} placeholder="aHR0cHM6Ly9iZXRhLWJyaWRnZS5zaW1wbGVmaW4ub3Jn…" className="mono text-[12px]" autoFocus />}</Field>
-            {error && <p className="flex gap-2 rounded-lg bg-neg-bg px-3 py-2 text-[13px] text-neg" role="alert"><CircleAlert className="mt-0.5 size-3.5 shrink-0" />{error}</p>}
+            {error && <p className="flex gap-2 rounded-lg bg-neg-bg px-3 py-2 text-[13px] text-neg" role="alert"><CircleAlert className="mt-0.5 size-3.5 shrink-0" /><span>{error}{upsell && <> <Link to="/settings" className="font-medium underline underline-offset-2">See Pro</Link></>}</span></p>}
             <div className="flex gap-2">
               <Button type="button" variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => setStep('pick')}>Back</Button>
               <Button type="submit" variant="primary" className="flex-1" loading={busy === 'simplefin'} disabled={token.trim().length < 20}>Connect</Button>

@@ -26,6 +26,9 @@ jobs:
       - run: npm ci || npm install --no-audit --no-fund
       - run: npm test -w @pushback/core
       - run: npm run build:demo
+        env:
+          # Optional repo variable: where the hosted Pushback lives, for the pricing buttons.
+          VITE_CLOUD_URL: ${{ vars.VITE_CLOUD_URL }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

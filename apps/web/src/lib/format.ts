@@ -12,7 +12,7 @@ export function money(n: number | null | undefined, opts: { cents?: boolean; cur
 }
 
 const DAY = 86_400_000;
-const parseISO = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const parseISO = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
 export function shortDate(iso: string | null | undefined) {
   if (!iso) return '—';
   const d = parseISO(iso);

@@ -8,21 +8,23 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { workosEnabled, plaidEnabled, type Env } from './env.js';
+import { workosEnabled, plaidEnabled, billingEnabled, type Env } from './env.js';
 import type { DB } from './db/index.js';
 import { Vault } from './lib/crypto.js';
 import { HttpError } from './lib/http.js';
 import { Sessions } from './lib/session.js';
 import { WorkOS } from './lib/workos.js';
+import { Stripe } from './lib/stripe.js';
 import { Plaid } from './providers/plaid.js';
 import { SimpleFIN } from './providers/simplefin.js';
 import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { connectionRoutes } from './routes/connections.js';
 import { dataRoutes } from './routes/data.js';
+import { billingRoutes, WEBHOOK_PATH } from './routes/billing.js';
 
 export interface Ctx {
-  env: Env; db: DB; sessions: Sessions; vault: Vault; plaid: Plaid | null; simplefin: SimpleFIN; workos: WorkOS | null;
+  env: Env; db: DB; sessions: Sessions; vault: Vault; plaid: Plaid | null; simplefin: SimpleFIN; workos: WorkOS | null; stripe: Stripe | null;
   secure: boolean; publicUrl: (req: FastifyRequest) => string;
 }
 
@@ -46,7 +48,7 @@ function safeUrl(url: string) {
   return url.replace(/\?.*$/, (q) => (q.length > 1 ? '?…' : '')).replace(/^\/cal\/[^/]+/, '/cal/[token]');
 }
 
-export async function buildApp(env: Env, db: DB) {
+export async function buildApp(env: Env, db: DB, deps: { stripe?: Stripe } = {}) {
   const secure = env.SECURE_COOKIES ?? (env.PUBLIC_URL ? env.PUBLIC_URL.startsWith('https://') : env.NODE_ENV === 'production');
   const app = Fastify({
     // A hop count ("1") or an address list; fastify/proxy-addr accept both at runtime.
@@ -67,6 +69,7 @@ export async function buildApp(env: Env, db: DB) {
     sessions: new Sessions(db, secure),
     vault: new Vault(encryptionKey(env)),
     plaid: plaidEnabled(env) ? new Plaid(env) : null,
+    stripe: deps.stripe ?? (billingEnabled(env) ? new Stripe(env.STRIPE_SECRET_KEY) : null),
     simplefin: new SimpleFIN(env),
     workos: workosEnabled(env)
       ? new WorkOS(env, env.WORKOS_REDIRECT_URI || `${(env.PUBLIC_URL || `http://localhost:${env.PORT}`).replace(/\/$/, '')}/api/auth/workos/callback`)
@@ -102,6 +105,7 @@ export async function buildApp(env: Env, db: DB) {
   // Resolve the signed-in user, and enforce CSRF + same-origin on anything that changes state.
   app.addHook('onRequest', async (req) => {
     if (!req.url.startsWith('/api/')) return;
+    if (req.url === WEBHOOK_PATH) return; // authenticated by Stripe's signature instead of a session
     await ctx.sessions.load(req);
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return;
     const origin = req.headers.origin;
@@ -127,6 +131,7 @@ export async function buildApp(env: Env, db: DB) {
   await meRoutes(app, ctx);
   await connectionRoutes(app, ctx);
   await dataRoutes(app, ctx);
+  await billingRoutes(app, ctx);
 
   // The web app (built by apps/web). Hashed assets cache forever; index.html never does.
   const dist = env.WEB_DIST ? resolve(env.WEB_DIST) : resolve(here, '../../web/dist');

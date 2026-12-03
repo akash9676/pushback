@@ -6,6 +6,7 @@ import { getAnalysis, putAnalysis } from '../lib/analysis-cache.js';
 import { accounts, connections, transactions, subscriptionActions, trials, users } from '../db/schema.js';
 import { parse, notFound } from '../lib/http.js';
 import { requireUser } from '../lib/session.js';
+import { isPro } from '../lib/plan.js';
 import { audit } from '../lib/audit.js';
 import { sha256 } from '../lib/crypto.js';
 import type { Ctx } from '../app.js';
@@ -106,8 +107,8 @@ export async function dataRoutes(app: FastifyInstance, ctx: Ctx) {
   app.get('/cal/:file', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
     const m = /^([A-Za-z0-9_-]{20,64})\.ics$/.exec((req.params as { file: string }).file);
     if (!m) throw notFound();
-    const [u] = await db.select({ id: users.id }).from(users).where(eq(users.calendarToken, sha256(m[1]))).limit(1);
-    if (!u) throw notFound();
+    const [u] = await db.select().from(users).where(eq(users.calendarToken, sha256(m[1]))).limit(1);
+    if (!u || !isPro(ctx.env, u)) throw notFound(); // the feed is a Pro feature on hosted instances
     const insights = await loadInsights(db, u.id);
     reply.header('content-type', 'text/calendar; charset=utf-8');
     reply.header('cache-control', 'private, max-age=900');

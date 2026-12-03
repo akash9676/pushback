@@ -63,5 +63,7 @@ export class HttpApi implements Api {
     if (!res.ok) throw new ApiError(res.status, 'Export failed.');
     return res.blob();
   }
+  async checkout(interval: 'month' | 'year') { return req<{ url: string }>('POST', '/api/billing/checkout', { interval }); }
+  async billingPortal() { return req<{ url: string }>('POST', '/api/billing/portal'); }
   async deleteAccount(confirm: string, password?: string) { await req('DELETE', '/api/me', { confirm, password }); }
 }

@@ -1,16 +1,16 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { and, eq, count } from 'drizzle-orm';
+import { and, eq, ne, count } from 'drizzle-orm';
 import { connections, accounts } from '../db/schema.js';
 import { parse, badRequest, forbidden, notFound, HttpError } from '../lib/http.js';
 import { requireUser } from '../lib/session.js';
 import { audit } from '../lib/audit.js';
 import { forgetAnalysis } from '../lib/analysis-cache.js';
+import { connectionLimit, isPro } from '../lib/plan.js';
 import { syncConnection } from '../services/sync.js';
 import { ProviderError } from '../providers/types.js';
 import type { Ctx } from '../app.js';
 
-const MAX_CONNECTIONS = 25;
 const Exchange = z.object({ publicToken: z.string().min(10).max(500), institution: z.string().trim().max(120).default('') });
 const SimpleFin = z.object({ setupToken: z.string().trim().min(20).max(2000) });
 
@@ -25,9 +25,13 @@ export async function connectionRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!c) throw notFound('Connection not found.');
     return c;
   };
-  const guardCount = async (userId: string) => {
-    const [{ n }] = await db.select({ n: count() }).from(connections).where(eq(connections.userId, userId));
-    if (n >= MAX_CONNECTIONS) throw badRequest(`You can link up to ${MAX_CONNECTIONS} connections.`);
+  /** Demo Bank is free to run, so it never counts toward the plan limit. */
+  const guardCount = async (user: ReturnType<typeof requireUser>) => {
+    const [{ n }] = await db.select({ n: count() }).from(connections).where(and(eq(connections.userId, user.id), ne(connections.provider, 'demo')));
+    const limit = connectionLimit(env, user);
+    if (n < limit) return;
+    if (!isPro(env, user)) throw new HttpError(402, `The free plan includes ${limit} bank connection${limit === 1 ? '' : 's'}. Pro links up to 25.`, 'plan_limit');
+    throw badRequest(`You can link up to ${limit} connections.`);
   };
   const providerError = (e: unknown) => {
     if (e instanceof ProviderError) throw new HttpError(502, e.message, 'provider_error');
@@ -52,7 +56,6 @@ export async function connectionRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!env.ENABLE_DEMO) throw forbidden('Demo Bank is turned off on this server.');
     const existing = await db.select().from(connections).where(and(eq(connections.userId, u.id), eq(connections.provider, 'demo')));
     if (existing.length) throw badRequest('Demo Bank is already linked.');
-    await guardCount(u.id);
     const [c] = await db.insert(connections).values({ userId: u.id, provider: 'demo', institution: 'Demo Bank' }).returning();
     await audit(db, { userId: u.id, type: 'connection_added', ip: req.ip, meta: { provider: 'demo' } });
     const r = await syncConnection(db, providers, c, req.log);
@@ -69,7 +72,7 @@ export async function connectionRoutes(app: FastifyInstance, ctx: Ctx) {
       if (c.provider !== 'plaid' || !c.secret) throw badRequest('Not a Plaid connection.');
       return ctx.plaid.linkToken(u.id, ctx.vault.open(c.secret)).catch(providerError);
     }
-    await guardCount(u.id);
+    await guardCount(u);
     return ctx.plaid.linkToken(u.id).catch(providerError);
   });
 
@@ -77,7 +80,7 @@ export async function connectionRoutes(app: FastifyInstance, ctx: Ctx) {
     const u = requireUser(req);
     if (!ctx.plaid) throw forbidden('Plaid is not set up on this server.');
     const body = parse(Exchange, req.body);
-    await guardCount(u.id);
+    await guardCount(u);
     const { accessToken } = await ctx.plaid.exchange(body.publicToken).catch(providerError) as { accessToken: string };
     const [c] = await db.insert(connections).values({
       userId: u.id, provider: 'plaid', institution: body.institution || 'Bank', secret: ctx.vault.seal(accessToken),
@@ -90,7 +93,7 @@ export async function connectionRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/api/connections/simplefin', strict, async (req) => {
     const u = requireUser(req);
     const body = parse(SimpleFin, req.body);
-    await guardCount(u.id);
+    await guardCount(u);
     const accessUrl = await ctx.simplefin.claim(body.setupToken).catch(providerError) as string;
     const [c] = await db.insert(connections).values({ userId: u.id, provider: 'simplefin', institution: 'SimpleFIN', secret: ctx.vault.seal(accessUrl) }).returning();
     await audit(db, { userId: u.id, type: 'connection_added', ip: req.ip, meta: { provider: 'simplefin' } });

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Copy, Download, LogOut, Monitor, Smartphone, Trash2, Check, KeyRound, ShieldCheck } from 'lucide-react';
 import { api, keys, useAct, useMe, IS_DEMO } from '../api';
@@ -7,6 +7,7 @@ import { ApiError, type SessionInfo } from '../api/types';
 import { Badge, Button, Card, Dialog, Field, Input, Skeleton, useToast } from '../components/ui';
 import { Page, ThemeToggle } from '../components/Shell';
 import { ago } from '../lib/format';
+import { PlanPanel } from '../components/Plan';
 
 function Section({ title, desc, children }: { title: string; desc?: ReactNode; children: ReactNode }) {
   return (
@@ -32,6 +33,7 @@ const EVENT_LABEL: Record<string, string> = {
   session_revoked: 'Signed out a device', sessions_revoked: 'Signed out other devices', connection_added: 'Linked an account', connection_removed: 'Removed an account',
   connection_error: 'Account sync failed', export: 'Exported data', profile_updated: 'Updated profile', calendar_rotated: 'Created calendar link',
   subscription_cancelled: 'Logged a cancellation', subscription_kept: 'Marked a subscription as kept',
+  plan_upgraded: 'Started Pro', plan_downgraded: 'Moved to the free plan',
 };
 
 export function Settings() {
@@ -69,7 +71,24 @@ export function Settings() {
   const [delError, setDelError] = useState<string | null>(null);
   const remove = useAct(() => api.deleteAccount(confirm, delPw || undefined), []);
 
+  // Back from Stripe Checkout. The webhook usually lands within a second or two, so re-check briefly.
+  const [params, setParams] = useSearchParams();
+  const billingResult = params.get('billing');
+  useEffect(() => {
+    if (!billingResult) return;
+    setParams({}, { replace: true });
+    if (billingResult !== 'success') return;
+    toast({ tone: 'ok', text: 'Thanks! Pro is on its way.' });
+    let n = 0;
+    const t = setInterval(async () => {
+      await qc.invalidateQueries({ queryKey: keys.me });
+      if (++n >= 6 || qc.getQueryData<{ plan?: { tier: string } }>(keys.me)?.plan?.tier === 'pro') clearInterval(t);
+    }, 1500);
+    return () => clearInterval(t);
+  }, [billingResult]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!me) return <Page title="Settings"><Skeleton className="h-64 rounded-2xl" /></Page>;
+  const calLocked = me.plan?.tier === 'free';
 
   const exportData = async () => {
     const blob = await api.exportData();
@@ -83,6 +102,11 @@ export function Settings() {
   return (
     <Page title="Settings" subtitle={me.email}>
       <Card className="px-5 py-7 sm:px-8">
+        {me.plan?.billing && (
+          <Section title="Plan" desc={me.plan.tier === 'pro' ? 'You’re on Pushback Pro.' : 'Pro adds the features that cost money to host.'}>
+            <PlanPanel plan={me.plan} />
+          </Section>
+        )}
         <Section title="Profile" desc="Your name and card details fill in cancellation and dispute letters. We never store full card numbers.">
           <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); profile.mutate(undefined, { onSuccess: () => toast({ tone: 'ok', text: 'Saved' }), onError: (err) => toast({ tone: 'error', text: (err as Error).message }) }); }}>
             <Field label="Display name">{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />}</Field>
@@ -149,7 +173,9 @@ export function Settings() {
         </Section>
 
         <Section title="Calendar" desc={IS_DEMO ? 'Download your renewals and trial end dates as a calendar file.' : 'A private link your calendar app checks for renewals and trial ends. No notifications or app needed.'}>
-          <div className="space-y-3">
+          {calLocked ? (
+            <p className="text-sm text-muted">The calendar feed is part of Pro. Upgrade under Plan above.</p>
+          ) : <div className="space-y-3">
             {calUrl && !IS_DEMO && (
               <div className="flex items-center gap-2 rounded-xl bg-sunken p-2 pl-3 hairline">
                 <code className="mono min-w-0 flex-1 truncate text-[12px]">{calUrl}</code>
@@ -166,7 +192,7 @@ export function Settings() {
               {me.calendar && !IS_DEMO && <Button variant="ghost" onClick={() => killCal.mutate(undefined, { onSuccess: () => { setCalUrl(null); toast({ tone: 'ok', text: 'Calendar link turned off' }); } })}>Turn off</Button>}
             </div>
             {me.calendar && !calUrl && !IS_DEMO && <p className="text-[12px] text-muted">A link is active. Creating a new one turns the old one off.</p>}
-          </div>
+          </div>}
         </Section>
 
         <Section title="Your data" desc="Everything Pushback knows about you, in one file. Or delete it all, permanently.">

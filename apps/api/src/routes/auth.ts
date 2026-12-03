@@ -5,7 +5,7 @@ import { users, sessions } from '../db/schema.js';
 import { hashPassword, verifyPassword, DUMMY_HASH, passwordProblem, randomToken, safeEqual } from '../lib/crypto.js';
 import { parse, badRequest, forbidden, HttpError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
-import { workosEnabled, plaidEnabled } from '../env.js';
+import { workosEnabled, billingEnabled, plaidEnabled } from '../env.js';
 import type { Ctx } from '../app.js';
 
 const email = z.string().trim().toLowerCase().email('Enter a valid email address.').max(254);
@@ -37,6 +37,9 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
       mode: 'server',
       auth: { password: env.PASSWORD_LOGIN, workos: workosEnabled(env), signup: env.ALLOW_SIGNUP },
       providers: { plaid: plaidEnabled(env) ? env.PLAID_ENV : null, simplefin: true, demo: env.ENABLE_DEMO },
+      billing: billingEnabled(env)
+        ? { enabled: true, monthly: env.PRO_PRICE_MONTHLY_LABEL, yearly: env.STRIPE_PRICE_YEARLY ? env.PRO_PRICE_YEARLY_LABEL : null, freeConnections: env.FREE_CONNECTIONS }
+        : { enabled: false },
     };
   });
 

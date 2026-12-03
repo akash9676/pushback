@@ -7,6 +7,8 @@ import { parse, badRequest, notFound, HttpError } from '../lib/http.js';
 import { requireUser } from '../lib/session.js';
 import { audit } from '../lib/audit.js';
 import { forgetAnalysis } from '../lib/analysis-cache.js';
+import { publicPlan, requirePro } from '../lib/plan.js';
+import type { Env } from '../env.js';
 import type { Ctx } from '../app.js';
 
 const Profile = z.object({
@@ -21,11 +23,12 @@ const Profile = z.object({
 const Password = z.object({ current: z.string().max(256).optional(), next: z.string().max(256) });
 const Delete = z.object({ confirm: z.string().trim().toLowerCase(), password: z.string().max(256).optional() });
 
-export function publicUser(u: typeof users.$inferSelect) {
+export function publicUser(u: typeof users.$inferSelect, env: Env) {
   return {
     id: u.id, email: u.email, name: u.name, currency: u.currency, preferences: u.preferences,
     hasPassword: !!u.passwordHash, workos: !!u.workosId, emailVerified: u.emailVerified,
     calendar: !!u.calendarToken, createdAt: u.createdAt,
+    plan: publicPlan(env, u),
   };
 }
 
@@ -33,7 +36,7 @@ export async function meRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db } = ctx;
   const strict = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
 
-  app.get('/api/me', async (req) => ({ user: publicUser(requireUser(req)) }));
+  app.get('/api/me', async (req) => ({ user: publicUser(requireUser(req), ctx.env) }));
 
   app.patch('/api/me', async (req) => {
     const u = requireUser(req);
@@ -45,7 +48,7 @@ export async function meRoutes(app: FastifyInstance, ctx: Ctx) {
       preferences: prefs,
     }).where(eq(users.id, u.id)).returning();
     await audit(db, { userId: u.id, type: 'profile_updated', ip: req.ip });
-    return { user: publicUser(next) };
+    return { user: publicUser(next, ctx.env) };
   });
 
   app.post('/api/me/password', strict, async (req, reply) => {
@@ -97,6 +100,7 @@ export async function meRoutes(app: FastifyInstance, ctx: Ctx) {
   /** Private calendar feed URL. Only a hash is stored, so the link is shown once; rotating replaces it. */
   app.post('/api/me/calendar', async (req) => {
     const u = requireUser(req);
+    requirePro(ctx.env, u, 'The calendar feed');
     const token = randomToken(24);
     await db.update(users).set({ calendarToken: sha256(token) }).where(eq(users.id, u.id));
     await audit(db, { userId: u.id, type: 'calendar_rotated', ip: req.ip });
@@ -121,7 +125,7 @@ export async function meRoutes(app: FastifyInstance, ctx: Ctx) {
     await audit(db, { userId: u.id, type: 'export', ip: req.ip });
     reply.header('content-disposition', `attachment; filename="pushback-export-${new Date().toISOString().slice(0, 10)}.json"`);
     reply.header('cache-control', 'no-store');
-    return { exportedAt: new Date(), user: publicUser(u), connections: conns, accounts: accts, transactions: txs, subscriptionActions: acts, trials: trs, activity: events };
+    return { exportedAt: new Date(), user: publicUser(u, ctx.env), connections: conns, accounts: accts, transactions: txs, subscriptionActions: acts, trials: trs, activity: events };
   });
 
   app.delete('/api/me', strict, async (req, reply) => {
@@ -132,6 +136,8 @@ export async function meRoutes(app: FastifyInstance, ctx: Ctx) {
     // Revoke bank access at the provider before deleting our copy.
     const plaidConns = await db.select().from(connections).where(and(eq(connections.userId, u.id), eq(connections.provider, 'plaid')));
     for (const c of plaidConns) if (c.secret && ctx.plaid) await ctx.plaid.remove(ctx.vault.open(c.secret));
+    // Deleting your account must also stop paying for it.
+    if (u.stripeSubscriptionId && u.plan === 'pro' && ctx.stripe) await ctx.stripe.cancelSubscription(u.stripeSubscriptionId);
     await db.delete(users).where(eq(users.id, u.id)); // cascades to everything else
     forgetAnalysis(u.id);
     reply.clearCookie(ctx.sessions.cookie, { path: '/' });

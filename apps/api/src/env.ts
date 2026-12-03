@@ -42,6 +42,18 @@ const schema = z.object({
   PASSWORD_LOGIN: bool.default(true),
   /** Hosts a SimpleFIN setup token may point at. The server calls this URL, so it is allowlisted. */
   SIMPLEFIN_ALLOWED_HOSTS: z.string().default('bridge.simplefin.org,beta-bridge.simplefin.org'),
+  /**
+   * Paid hosting (optional). Leave these empty when self-hosting: every feature is unlocked.
+   * When set, accounts start on the free plan and Pro is sold through Stripe Checkout.
+   */
+  STRIPE_SECRET_KEY: z.string().default(''),
+  STRIPE_WEBHOOK_SECRET: z.string().default(''),
+  STRIPE_PRICE_MONTHLY: z.string().default(''),
+  STRIPE_PRICE_YEARLY: z.string().default(''),
+  /** Shown on the pricing card; Stripe is the source of truth for what's charged. */
+  PRO_PRICE_MONTHLY_LABEL: z.string().default('$4'),
+  PRO_PRICE_YEARLY_LABEL: z.string().default('$36'),
+  FREE_CONNECTIONS: z.coerce.number().int().min(0).default(1),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
@@ -57,8 +69,13 @@ export function loadEnv(overrides: Record<string, string | undefined> = {}): Env
   if (!env.PASSWORD_LOGIN && !(env.WORKOS_CLIENT_ID && env.WORKOS_API_KEY)) {
     throw new Error('No way to sign in: set WORKOS_CLIENT_ID and WORKOS_API_KEY, or leave PASSWORD_LOGIN on.');
   }
+  if (env.STRIPE_SECRET_KEY && !(env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_MONTHLY)) {
+    throw new Error('Billing is half set up: STRIPE_SECRET_KEY needs STRIPE_WEBHOOK_SECRET and STRIPE_PRICE_MONTHLY too.');
+  }
   return env;
 }
 
 export const workosEnabled = (env: Env) => !!(env.WORKOS_CLIENT_ID && env.WORKOS_API_KEY);
 export const plaidEnabled = (env: Env) => !!(env.PLAID_CLIENT_ID && env.PLAID_SECRET);
+/** Billing on = this is a paid hosted instance. Off (the default) = self-hosted, everything unlocked. */
+export const billingEnabled = (env: Env) => !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_MONTHLY);

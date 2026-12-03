@@ -1,7 +1,7 @@
 import { and, eq, inArray, lt, or, isNull, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import type { DB } from '../db/index.js';
-import { accounts, connections, transactions } from '../db/schema.js';
+import { accounts, connections, transactions, users } from '../db/schema.js';
 import type { Vault } from '../lib/crypto.js';
 import { audit } from '../lib/audit.js';
 import { forgetAnalysis } from '../lib/analysis-cache.js';
@@ -77,16 +77,18 @@ async function store(db: DB, conn: Connection, r: SyncResult) {
 }
 
 /** Background refresh for real bank connections. */
-export function startScheduler(db: DB, p: Providers, hours: number, log: FastifyBaseLogger) {
+export function startScheduler(db: DB, p: Providers, hours: number, log: FastifyBaseLogger, opts: { proOnly?: boolean } = {}) {
   if (!hours) return () => undefined;
   const tick = async () => {
     const cutoff = new Date(Date.now() - hours * 3_600_000);
-    const due = await db.select().from(connections).where(and(
+    // On a paid hosted instance, background sync is a Pro feature (each sync costs the host money).
+    const due = await db.select({ c: connections }).from(connections).innerJoin(users, eq(users.id, connections.userId)).where(and(
       inArray(connections.provider, ['plaid', 'simplefin']),
       inArray(connections.status, ['active', 'error']),
       or(isNull(connections.lastSyncedAt), lt(connections.lastSyncedAt, cutoff)),
+      opts.proOnly ? eq(users.plan, 'pro') : undefined,
     )).limit(25);
-    for (const c of due) await syncConnection(db, p, c, log);
+    for (const { c } of due) await syncConnection(db, p, c, log);
   };
   const timer = setInterval(() => { tick().catch((err) => log.error({ err }, 'scheduled sync failed')); }, 15 * 60_000);
   timer.unref();

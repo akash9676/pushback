@@ -43,7 +43,7 @@ export class DemoApi implements Api {
   }
 
   async config(): Promise<Config> {
-    return { mode: 'demo', auth: { password: true, workos: false, signup: true }, providers: { plaid: null, simplefin: false, demo: true } };
+    return { mode: 'demo', auth: { password: true, workos: false, signup: true }, providers: { plaid: null, simplefin: false, demo: true }, billing: { enabled: false } };
   }
   async me() { return this.state.user; }
   async signUp(i: { email: string; password: string; name?: string }) { return this.signIn(i, i.name); }
@@ -136,6 +136,8 @@ export class DemoApi implements Api {
     const payload = { exportedAt: new Date().toISOString(), note: 'Demo data generated in your browser.', ...this.state };
     return new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   }
+  async checkout(): Promise<{ url: string }> { throw new ApiError(400, 'The demo has nothing to buy.', 'demo'); }
+  async billingPortal(): Promise<{ url: string }> { throw new ApiError(400, 'The demo has nothing to buy.', 'demo'); }
   async deleteAccount(confirm: string) {
     const u = this.need();
     if (confirm.trim().toLowerCase() !== u.email) throw new ApiError(400, 'Type your email address exactly to confirm.');
