@@ -307,3 +307,37 @@ export function mergeTransactions(lists) {
   }
   return out.sort((a, b) => a.day - b.day);
 }
+
+// ---- OFX / QFX (Quicken / Money downloads) --------------------------------------------
+
+/** Parse OFX 1.x (SGML) or 2.x (XML). Uses TRNTYPE when present to decide direction. */
+export function parseOFX(text) {
+  const warnings = [];
+  const txs = [];
+  const blocks = text.split(/<STMTTRN>/i).slice(1);
+  const tag = (b, name) => {
+    const m = b.match(new RegExp('<' + name + '>([^<\r\n]*)', 'i'));
+    return m ? m[1].trim() : '';
+  };
+  for (const b0 of blocks) {
+    const b = b0.split(/<\/STMTTRN>/i)[0];
+    const dt = tag(b, 'DTPOSTED') || tag(b, 'DTUSER');
+    const m = dt.match(/^(\d{4})(\d{2})(\d{2})/);
+    if (!m) continue;
+    const day = toDay(+m[1], +m[2], +m[3]);
+    let amt = parseFloat(tag(b, 'TRNAMT').replace(',', '.'));
+    if (day === null || isNaN(amt)) continue;
+    const type = tag(b, 'TRNTYPE').toUpperCase();
+    const name = tag(b, 'NAME');
+    const memo = tag(b, 'MEMO');
+    const desc = (name + (memo && !name.includes(memo) ? ' ' + memo : '')).replace(/&amp;/g, '&').trim() || type;
+    // OFX: negative TRNAMT = money out, for both bank and card statements.
+    let out = -amt;
+    if (/^(CREDIT|DEP|INT|DIV|DIRECTDEP)$/.test(type)) out = -Math.abs(amt);
+    else if (/^(DEBIT|POS|FEE|SRVCHG|CHECK|ATM|PAYMENT|DIRECTDEBIT|REPEATPMT)$/.test(type) && amt < 0) out = Math.abs(amt);
+    txs.push({ day, date: dayToISO(day), desc, amount: out });
+  }
+  if (!txs.length) warnings.push('No transactions found in this OFX/QFX file.');
+  txs.sort((a, b) => a.day - b.day);
+  return { transactions: txs, warnings, format: 'ofx' };
+}

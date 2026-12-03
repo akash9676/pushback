@@ -242,7 +242,7 @@ export const BILLERS = [
   { id: 'allstate', name: 'Allstate', cat: 'insurance', re: /ALLSTATE/ },
   { id: 'lemonade', name: 'Lemonade', cat: 'insurance', re: /LEMONADE/ },
   { id: 'libertymutual', name: 'Liberty Mutual', cat: 'insurance', re: /LIBERTY ?MUTUAL/ },
-  { id: 'pge', name: 'PG&E', cat: 'utilities', re: /PGANDE|PG ?& ?E|PACIFIC GAS/ },
+  { id: 'pge', name: 'PG&E', cat: 'utilities', re: /PGANDE|PG ?& ?E\b|PACIFIC GAS/ },
   { id: 'utility', name: 'Utility', cat: 'utilities', re: /PGANDE|PG ?& ?E|ELECTRIC|\bPOWER\b|\bENERGY\b|\bGAS CO|WATER|SEWER|PG&E|CON ?ED|DUKE ENERGY|NATIONAL GRID|DOMINION|EVERSOURCE|PSE&G|SCE\b|XCEL|ENTERGY/ },
 ];
 
@@ -277,6 +277,8 @@ export const FEE_TYPES = [
 const PREFIXES = [
   /^(POS|DEBIT|DBT|CHECKCARD|CHECK CARD|CHKCARD|PURCHASE|PURCH|RECURRING|RECUR|ACH|ONLINE|WEB|VISA|MC|MASTERCARD|PREAUTHORIZED|PRE-AUTH|PREAUTH|POINT OF SALE|CARD|SALE|DEBIT CARD|POS DEBIT|POS PURCHASE|EXTERNAL WITHDRAWAL|ACH DEBIT|ACH WITHDRAWAL|ELECTRONIC|DDA|BILL PAYMENT|AUTOMATIC PAYMENT|AUTO PAY|AUTOPAY|PMT|PAYMENT TO|TST\*|SQ \*|SP \*|PY \*|DD \*|IN \*|PP\*|SQU\*)\s*/,
   /^PURCHASE AUTHORIZED ON \d{1,2}\/\d{1,2}\s*/,
+  /^(RECURRING PAYMENT )?(AUTHORIZED|AUTH) ON( \d{1,2}\/\d{1,2})?\s*/,
+  /^(NON-PIN|PIN) PURCHASE\s*/,
   /^\d{1,2}\/\d{1,2}\s+/,
   /^(XX+|\*+)\d{2,}\s*/,
 ];
@@ -304,6 +306,8 @@ export function cleanDescriptor(desc) {
     .replace(/\b[A-Z]*\d[A-Z\d]{5,}\b/g, ' ')                 // long alphanumeric ids
     .replace(/\b\d{4,}\b/g, ' ')                              // long numbers
     .replace(/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, ' ')        // embedded dates
+    .replace(/\b[A-Z]\d{5,}\b/g, ' ')                         // card-network ids like S38630
+    .replace(/\s+/g, ' ').trim()
     .replace(/\s(CA|NY|TX|FL|WA|IL|MA|NJ|GA|NC|VA|PA|OH|MI|AZ|CO|OR|MN|UT|NV|TN|MD|WI|MO|IN|SC|AL|LA|KY|OK|CT|IA|MS|AR|KS|NM|NE|ID|WV|HI|NH|ME|RI|MT|DE|SD|ND|AK|VT|DC|GB|IE|NL|LU|US|USA)$/g, '')
     .replace(/[^A-Z0-9&+.' ]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -336,7 +340,7 @@ export function isNonSpend(desc) { return NON_SPEND.test(String(desc || '').toUp
 /** A short readable name for an unknown merchant, e.g. "ACME CLOUD STORAGE INC" -> "Acme Cloud Storage". */
 export function prettyName(cleanText) {
   const words = cleanText.split(' ').filter((w) => w && !/^(INC|LLC|LTD|CO|CORP|COM|THE|US|USA|BILL|PAYMENT|SUBSCRIPTION|SUBSCR|MEMBERSHIP|RECURRING)$/.test(w));
-  const pick = words.slice(0, 3).join(' ').replace(/.(COM|NET|ORG|IO|CO|APP)/g, '') || cleanText.slice(0, 24);
+  const pick = words.slice(0, 3).join(' ').replace(/\.(COM|NET|ORG|IO|CO|APP)\b/g, '') || cleanText.slice(0, 24);
   return pick.toLowerCase().replace(/(^|\s|\.)([a-z])/g, (m, p, c) => p + c.toUpperCase());
 }
 
