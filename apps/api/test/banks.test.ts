@@ -26,8 +26,10 @@ function fakeBank(pub: KeyObject) {
     const v = createVerify('RSA-SHA256'); v.update(`${h}.${b}`);
     const header = JSON.parse(Buffer.from(h, 'base64url').toString());
     const claims = JSON.parse(Buffer.from(b, 'base64url').toString());
-    if (!v.verify(pub, Buffer.from(s, 'base64url')) || header.kid !== APP_ID || claims.aud !== 'api.enablebanking.com') {
-      return new Response(JSON.stringify({ error: 'UNAUTHORIZED' }), { status: 401 });
+    // Same answers the real API gives (checked against api.enablebanking.com with a throwaway key).
+    if (header.kid !== APP_ID) return new Response(JSON.stringify({ code: 403, message: 'Application does not exist' }), { status: 403 });
+    if (!v.verify(pub, Buffer.from(s, 'base64url')) || claims.aud !== 'api.enablebanking.com') {
+      return new Response(JSON.stringify({ code: 401, message: 'Signature verification failed' }), { status: 401 });
     }
     calls.push(`${init.method || 'GET'} ${u.pathname}`);
     const json = (x: unknown) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -176,6 +178,14 @@ test('Enable Banking: JWT works with PKCS#1 keys too', async () => {
   const banks = await eb.banks('de');
   assert.deepEqual(banks.map((x) => x.name), ['Commerzbank', 'Sparkasse']);
   assert.equal(banks[1].maxConsentDays, 180);
+});
+
+test('Enable Banking: a wrong app id or key says which one is wrong', async () => {
+  const unknown = new EnableBanking({ appId: '99999999-2222-3333-4444-555555555555', privateKey: pkcs8, redirectUrl: 'http://localhost:8080/cb' });
+  await assert.rejects(unknown.banks('de'), /doesn’t know this ENABLE_BANKING_APP_ID/);
+  const other = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const wrongKey = new EnableBanking({ appId: APP_ID, privateKey: other, redirectUrl: 'http://localhost:8080/cb' });
+  await assert.rejects(wrongKey.banks('de'), /couldn’t verify this server’s key/);
 });
 
 test('Enable Banking: pick a bank, log in there, come back linked with euro transactions', async () => {

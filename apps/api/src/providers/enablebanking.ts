@@ -119,7 +119,13 @@ export class EnableBanking {
       throw new ProviderError('Your bank’s permission has expired. Reconnect to keep syncing.', 'reauth', code);
     }
     if (res.status === 401 || res.status === 403) {
-      throw new ProviderError('Enable Banking rejected this server’s credentials. Check ENABLE_BANKING_APP_ID and the private key.', 'error', code || String(res.status));
+      const why = String(data?.message || '');
+      const msg = /application does not exist/i.test(why)
+        ? 'Enable Banking doesn’t know this ENABLE_BANKING_APP_ID. Copy the application ID from its control panel (and use the sandbox ID with a sandbox key).'
+        : /signature|decode|jwt|token/i.test(why)
+          ? `Enable Banking couldn’t verify this server’s key (${why.slice(0, 120)}). ENABLE_BANKING_PRIVATE_KEY must be the .pem that belongs to ENABLE_BANKING_APP_ID.`
+          : 'Enable Banking rejected this server’s credentials. Check ENABLE_BANKING_APP_ID and the private key.';
+      throw new ProviderError(msg, 'error', code || String(res.status));
     }
     if (code === 'NO_ACCOUNTS_ADDED') throw new ProviderError('No accounts were shared. If your Enable Banking app is in restricted mode, link the account in its control panel first.', 'error', code);
     if (res.status === 429) throw new ProviderError('Your bank limits how often it can be read (about 4 times a day). Try again later.', 'error', code || '429');

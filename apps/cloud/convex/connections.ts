@@ -135,7 +135,7 @@ export const uploadStatement = action({
 });
 
 // ── Enable Banking (Europe) ────────────────────────────────────────────────────
-const ebOrFail = () => enablebanking() ?? fail(403, 'Linking European banks is not available yet. Upload a statement instead (CSV from your online banking).', 'forbidden');
+const ebOrFail = () => enablebanking() ?? fail(403, 'Linking European banks is not available yet. Upload a statement instead (the PDF or a CSV from your online banking).', 'forbidden');
 
 export const ebBanks = action({ args: { country: v.string() }, handler: async (ctx, a): Promise<{ banks: Bank[] }> => {
   await ctx.runQuery(internal.users.viewer, {});
