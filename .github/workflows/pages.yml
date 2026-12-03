@@ -29,6 +29,18 @@ jobs:
         env:
           # Optional repo variable: where the hosted Pushback lives, for the pricing buttons.
           VITE_CLOUD_URL: ${{ vars.VITE_CLOUD_URL }}
+      # Pushback Cloud web app at /pushback/app/, once the Convex deployment exists (repo variables).
+      - name: Build Pushback Cloud
+        if: ${{ vars.VITE_CONVEX_URL != '' && vars.VITE_WORKOS_CLIENT_ID != '' }}
+        env:
+          VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
+          VITE_WORKOS_CLIENT_ID: ${{ vars.VITE_WORKOS_CLIENT_ID }}
+          VITE_WORKOS_API_HOSTNAME: ${{ vars.VITE_WORKOS_API_HOSTNAME }}
+          # *.github.io can't host a WorkOS custom auth domain, so AuthKit keeps its token in localStorage.
+          VITE_WORKOS_DEV_MODE: ${{ vars.VITE_WORKOS_API_HOSTNAME == '' && 'true' || 'false' }}
+        run: |
+          npm run build:cloud
+          cp -r apps/web/dist-cloud apps/web/dist-demo/app
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

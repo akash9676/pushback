@@ -122,9 +122,12 @@ export function Backend({ children }: { children: ReactNode }) {
   return (
     <AuthKitProvider
       clientId={env.VITE_WORKOS_CLIENT_ID as string}
-      redirectUri={(env.VITE_WORKOS_REDIRECT_URI as string | undefined) || `${window.location.origin}/`}
-      // Production: a custom auth domain (WorkOS → Domains) keeps the refresh token in a secure cookie.
+      // Back to wherever the app is served (works at a sub-path like /pushback/app/).
+      redirectUri={(env.VITE_WORKOS_REDIRECT_URI as string | undefined) || `${window.location.origin}${window.location.pathname}`}
+      // Best: a custom auth domain (WorkOS → Domains) keeps the refresh token in a secure same-site cookie.
       {...(env.VITE_WORKOS_API_HOSTNAME ? { apiHostname: env.VITE_WORKOS_API_HOSTNAME as string } : {})}
+      // Hosts that can't have one (e.g. *.github.io) keep it in localStorage instead.
+      {...(env.VITE_WORKOS_DEV_MODE === 'true' ? { devMode: true } : {})}
       onRedirectCallback={() => window.history.replaceState({}, '', `${window.location.pathname}#/`)}
     >
       <ConvexProviderWithAuthKit client={convex} useAuth={useAuth}>

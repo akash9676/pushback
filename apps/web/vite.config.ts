@@ -9,7 +9,8 @@ const backend = (f: string) => fileURLToPath(new URL(`./src/api/${f}`, import.me
 // `--mode cloud` builds Pushback Cloud: Convex + WorkOS AuthKit (needs VITE_CONVEX_URL, VITE_WORKOS_CLIENT_ID).
 // The default build is the self-hosted app, served by apps/api.
 export default defineConfig(({ mode }) => ({
-  base: mode === 'demo' ? './' : '/',
+  // Relative base for static hosting (GitHub Pages serves the demo at /pushback/ and the cloud app at /pushback/app/).
+  base: mode === 'demo' || mode === 'cloud' ? './' : '/',
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@backend': backend(mode === 'cloud' ? 'backend.cloud.tsx' : 'backend.tsx') } },
   build: {
