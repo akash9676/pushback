@@ -50,9 +50,9 @@ DATABASE_URL=postgres://… npm start   # or a real PostgreSQL
 
 Development: `npm run dev -w @pushback/api` and `npm run dev -w @pushback/web` (Vite proxies `/api` to :8080).
 
-## Hosting it for other people
+## Pushback Cloud (hosted, paid)
 
-Pushback follows the Obsidian model: the app is free, and a hosted copy can sell a Pro plan. Set the `STRIPE_*` variables and the server shows a free plan (1 bank, manual sync) and a Pro plan ($4/month: up to 25 banks, background sync, calendar feed) through Stripe Checkout. Without those variables, which is the normal self-hosted case, there are no plans or limits. See [docs/HOSTING.md](docs/HOSTING.md) for the launch checklist.
+Pushback follows the Obsidian model: the app is free, and you pay only if someone else hosts it. Pushback Cloud runs on [Convex](https://convex.dev) (`apps/cloud`) with WorkOS sign-in. It has a free plan (1 bank, manual sync) and Pro ($4/month or $36/year: up to 25 banks, background sync, calendar feed) through Stripe Checkout. Cloud screens update live across tabs and devices. Self-hosting stays on PostgreSQL with every feature unlocked. See [docs/HOSTING.md](docs/HOSTING.md) for how it fits together and the launch checklist.
 
 ## Security model
 
@@ -70,9 +70,10 @@ Pushback follows the Obsidian model: the app is free, and a hosted copy can sell
 ```
 packages/core   detection engine, cancel guides, letters, calendar (plain JS, shared by server and demo)
 apps/api        Fastify 5 + Drizzle ORM + PostgreSQL / PGlite, auth, bank providers, sync
-apps/web        React 19 + Vite + Tailwind 4 + Motion; `--mode demo` builds the GitHub Pages version
+apps/cloud      Pushback Cloud on Convex: schema, reactive insights, sync, Stripe webhook, crons
+apps/web        React 19 + Vite + Tailwind 4 + Motion; `--mode demo` builds GitHub Pages, `--mode cloud` builds Pushback Cloud
 ```
 
-`npm test` runs the engine tests and API integration tests (in-memory Postgres).
+`npm test` runs the engine tests, the API integration tests (in-memory Postgres) and the Convex function tests (convex-test).
 
 Pushback is not financial or legal advice. MIT licensed.

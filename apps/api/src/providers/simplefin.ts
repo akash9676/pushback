@@ -1,15 +1,15 @@
 // SimpleFIN Bridge (simplefin.org): ~$15/year, the person owns the connection and can revoke it there.
 // Setup token (base64 claim URL) → POST once → access URL with credentials → GET /accounts.
-import type { Env } from '../env.js';
-import { ProviderError, type SyncResult, type ProviderTx } from './types.js';
+import { timeout, ProviderError, type SyncResult, type ProviderTx } from './types.js';
 
 const DAY = 86400;
 const WINDOW_DAYS = 90; // the bridge limits how much history one request may span
 
 export class SimpleFIN {
   private allowed: Set<string>;
-  constructor(env: Env) {
-    this.allowed = new Set(env.SIMPLEFIN_ALLOWED_HOSTS.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean));
+  /** allowedHosts: comma-separated. Runtime-neutral (fetch, atob/btoa), shared with the Convex cloud. */
+  constructor(allowedHosts: string) {
+    this.allowed = new Set(allowedHosts.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean));
   }
 
   /** The server fetches URLs that come from user input, so only https + allowlisted hosts (no SSRF). */
@@ -24,9 +24,9 @@ export class SimpleFIN {
 
   async claim(setupToken: string) {
     let claimUrl: string;
-    try { claimUrl = Buffer.from(setupToken.trim(), 'base64').toString('utf8').trim(); } catch { claimUrl = ''; }
+    try { claimUrl = new TextDecoder().decode(Uint8Array.from(atob(setupToken.trim()), (c) => c.charCodeAt(0))).trim(); } catch { claimUrl = ''; }
     const u = this.checkUrl(claimUrl);
-    const res = await fetch(u, { method: 'POST', headers: { 'content-length': '0' }, signal: AbortSignal.timeout(20_000), redirect: 'error' }).catch(() => null);
+    const res = await fetch(u, { method: 'POST', headers: { 'content-length': '0' }, signal: timeout(20_000), redirect: 'error' }).catch(() => null);
     if (!res) throw new ProviderError('Could not reach SimpleFIN. Try again in a minute.');
     if (res.status === 403) throw new ProviderError('That setup token was already used or has expired. Create a new one in SimpleFIN Bridge.');
     if (!res.ok) throw new ProviderError(`SimpleFIN refused the token (${res.status}).`);
@@ -37,9 +37,9 @@ export class SimpleFIN {
 
   private async get(accessUrl: string, query: string) {
     const u = this.checkUrl(accessUrl);
-    const auth = 'Basic ' + Buffer.from(`${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}`).toString('base64');
+    const auth = 'Basic ' + btoa(String.fromCharCode(...new TextEncoder().encode(`${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}`)));
     const base = `${u.origin}${u.pathname.replace(/\/$/, '')}`;
-    const res = await fetch(`${base}/accounts?${query}`, { headers: { authorization: auth }, signal: AbortSignal.timeout(60_000), redirect: 'error' }).catch(() => null);
+    const res = await fetch(`${base}/accounts?${query}`, { headers: { authorization: auth }, signal: timeout(60_000), redirect: 'error' }).catch(() => null);
     if (!res) throw new ProviderError('Could not reach SimpleFIN. Try again later.');
     if (res.status === 403 || res.status === 401) throw new ProviderError('SimpleFIN access was revoked. Connect again with a new setup token.', 'reauth');
     if (!res.ok) throw new ProviderError(`SimpleFIN returned an error (${res.status}).`);

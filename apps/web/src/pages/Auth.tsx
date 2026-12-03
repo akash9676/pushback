@@ -48,7 +48,7 @@ export function Auth({ mode }: { mode: 'signin' | 'signup' }) {
 
           {workos && (
             <>
-              <a href={api.workosUrl(mode)} className="mt-7 block">
+              <a href={api.workosUrl(mode)} className="mt-7 block" onClick={(e) => { if (api.startWorkos) { e.preventDefault(); api.startWorkos(mode); } }}>
                 <Button variant="primary" size="lg" className="w-full" icon={<KeyRound className="size-4" />}>Continue with passkey, Google or email</Button>
               </a>
               {password_ && <div className="my-6 flex items-center gap-3 text-[12px] text-faint"><span className="h-px flex-1 bg-line" />or with a password<span className="h-px flex-1 bg-line" /></div>}

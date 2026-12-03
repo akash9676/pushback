@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Copy, Download, LogOut, Monitor, Smartphone, Trash2, Check, KeyRound, ShieldCheck } from 'lucide-react';
-import { api, keys, useAct, useMe, IS_DEMO } from '../api';
+import { api, keys, useAct, useMe, IS_DEMO, IS_CLOUD } from '../api';
 import { ApiError, type SessionInfo } from '../api/types';
 import { Badge, Button, Card, Dialog, Field, Input, Skeleton, useToast } from '../components/ui';
 import { Page, ThemeToggle } from '../components/Shell';
@@ -149,6 +149,7 @@ export function Settings() {
           </div>
         </Section>
 
+        {!IS_CLOUD && (
         <Section title="Devices" desc="Everywhere you’re signed in. Sign out anything you don’t recognise.">
           {sessions.data ? (
             <div className="space-y-3">
@@ -171,6 +172,7 @@ export function Settings() {
             </div>
           ) : <Skeleton className="h-16 rounded-xl" />}
         </Section>
+        )}
 
         <Section title="Calendar" desc={IS_DEMO ? 'Download your renewals and trial end dates as a calendar file.' : 'A private link your calendar app checks for renewals and trial ends. No notifications or app needed.'}>
           {calLocked ? (

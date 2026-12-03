@@ -1,0 +1,248 @@
+import { v } from 'convex/values';
+import { action, internalAction, internalMutation, internalQuery, query, type ActionCtx } from './_generated/server';
+import { internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { accountLabel, connectionLimit, fail, isPro, open, requireUser, seal } from './lib';
+import { logEvent } from './users';
+import { Plaid } from '../../api/src/providers/plaid';
+import { SimpleFIN } from '../../api/src/providers/simplefin';
+import { demoSync } from '../../api/src/providers/demo';
+import { ProviderError, type SyncResult } from '../../api/src/providers/types';
+
+const plaid = () => (process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET
+  ? new Plaid({ clientId: process.env.PLAID_CLIENT_ID, secret: process.env.PLAID_SECRET, env: process.env.PLAID_ENV === 'production' ? 'production' : 'sandbox', countryCodes: process.env.PLAID_COUNTRY_CODES || 'US,CA' })
+  : null);
+const simplefin = () => new SimpleFIN(process.env.SIMPLEFIN_ALLOWED_HOSTS || 'bridge.simplefin.org,beta-bridge.simplefin.org');
+const providerFail = (e: unknown): never => {
+  if (e instanceof ProviderError) fail(502, e.message, 'provider_error');
+  throw e;
+};
+
+// ── Reads ──────────────────────────────────────────────────────────────────────
+export const list = query({ args: {}, handler: async (ctx) => {
+  const u = await requireUser(ctx);
+  const conns = await ctx.db.query('connections').withIndex('by_user', (q) => q.eq('userId', u._id)).collect();
+  const accts = await ctx.db.query('accounts').withIndex('by_user', (q) => q.eq('userId', u._id)).collect();
+  return conns.map((c) => ({
+    id: c._id, provider: c.provider, institution: c.institution, status: c.status, error: c.error ?? null,
+    createdAt: new Date(c._creationTime).toISOString(), lastSyncedAt: c.lastSyncedAt ? new Date(c.lastSyncedAt).toISOString() : null,
+    accounts: accts.filter((a) => a.connectionId === c._id).map((a) => ({ id: a._id, name: a.name, mask: a.mask, type: a.type, currency: a.currency, balance: a.balance })),
+  }));
+} });
+
+export const owned = internalQuery({ args: { connectionId: v.id('connections') }, handler: async (ctx, a) => {
+  const u = await requireUser(ctx);
+  const c = await ctx.db.get(a.connectionId);
+  return c && c.userId === u._id ? c : fail(404, 'Connection not found.', 'not_found');
+} });
+export const byId = internalQuery({ args: { connectionId: v.id('connections') }, handler: (ctx, a) => ctx.db.get(a.connectionId) });
+export const secretsFor = internalQuery({ args: { userId: v.id('users') }, handler: (ctx, a) =>
+  ctx.db.query('connections').withIndex('by_user', (q) => q.eq('userId', a.userId)).collect() });
+
+// ── Creating connections (plan limits apply to real banks only) ───────────────
+export const create = internalMutation({
+  args: { provider: v.union(v.literal('plaid'), v.literal('simplefin'), v.literal('demo')), institution: v.string(), secret: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    const u = await requireUser(ctx);
+    const conns = await ctx.db.query('connections').withIndex('by_user', (q) => q.eq('userId', u._id)).collect();
+    if (a.provider === 'demo') {
+      if (conns.some((c) => c.provider === 'demo')) fail(400, 'Demo Bank is already linked.');
+    } else {
+      const limit = connectionLimit(u);
+      if (conns.filter((c) => c.provider !== 'demo').length >= limit) {
+        if (!isPro(u)) fail(402, `The free plan includes ${limit} bank connection${limit === 1 ? '' : 's'}. Pro links up to 25.`, 'plan_limit');
+        fail(400, `You can link up to ${limit} connections.`);
+      }
+    }
+    const id = await ctx.db.insert('connections', { userId: u._id, provider: a.provider, institution: a.institution, status: 'active', secret: a.secret });
+    await logEvent(ctx, u._id, 'connection_added', { provider: a.provider });
+    return id;
+  },
+});
+/** Checked before Plaid Link opens, so people don't go through a bank login only to hit the limit. */
+export const canAdd = internalQuery({ args: {}, handler: async (ctx) => {
+  const u = await requireUser(ctx);
+  const conns = await ctx.db.query('connections').withIndex('by_user', (q) => q.eq('userId', u._id)).collect();
+  const limit = connectionLimit(u);
+  if (conns.filter((c) => c.provider !== 'demo').length >= limit) {
+    if (!isPro(u)) fail(402, `The free plan includes ${limit} bank connection${limit === 1 ? '' : 's'}. Pro links up to 25.`, 'plan_limit');
+    fail(400, `You can link up to ${limit} connections.`);
+  }
+  return u._id;
+} });
+
+export const linkDemo = action({ args: {}, handler: async (ctx): Promise<SyncOut> => {
+  if (process.env.ENABLE_DEMO === 'false') fail(403, 'Demo Bank is turned off.', 'forbidden');
+  const id: Id<'connections'> = await ctx.runMutation(internal.connections.create, { provider: 'demo', institution: 'Demo Bank' });
+  return runSync(ctx, id);
+} });
+
+export const plaidLinkToken = action({ args: { connectionId: v.optional(v.id('connections')) }, handler: async (ctx, a): Promise<{ linkToken: string; expiration: string }> => {
+  const p = plaid() ?? fail(403, 'Bank linking through Plaid is not available yet. Use SimpleFIN or Demo Bank.', 'forbidden');
+  if (a.connectionId) {
+    const c: Doc<'connections'> = await ctx.runQuery(internal.connections.owned, { connectionId: a.connectionId });
+    if (c.provider !== 'plaid' || !c.secret) fail(400, 'Not a Plaid connection.');
+    return p.linkToken(c.userId, await open(c.secret!)).catch(providerFail);
+  }
+  const userId: Id<'users'> = await ctx.runQuery(internal.connections.canAdd, {});
+  return p.linkToken(userId).catch(providerFail);
+} });
+
+export const plaidExchange = action({ args: { publicToken: v.string(), institution: v.string() }, handler: async (ctx, a): Promise<SyncOut> => {
+  const p = plaid() ?? fail(403, 'Plaid is not available.', 'forbidden');
+  if (a.publicToken.length > 500 || a.institution.length > 120) fail(400, 'That request was not valid.');
+  await ctx.runQuery(internal.connections.canAdd, {});
+  const { accessToken } = await p.exchange(a.publicToken).catch(providerFail);
+  const id: Id<'connections'> = await ctx.runMutation(internal.connections.create, { provider: 'plaid', institution: a.institution.trim() || 'Bank', secret: await seal(accessToken) });
+  return runSync(ctx, id);
+} });
+
+export const linkSimpleFin = action({ args: { setupToken: v.string() }, handler: async (ctx, a): Promise<SyncOut> => {
+  if (a.setupToken.length < 20 || a.setupToken.length > 2000) fail(400, 'That setup token is not valid.');
+  await ctx.runQuery(internal.connections.canAdd, {});
+  const accessUrl = await simplefin().claim(a.setupToken).catch(providerFail);
+  const id: Id<'connections'> = await ctx.runMutation(internal.connections.create, { provider: 'simplefin', institution: 'SimpleFIN', secret: await seal(accessUrl) });
+  return runSync(ctx, id);
+} });
+
+export const sync = action({ args: { connectionId: v.id('connections') }, handler: async (ctx, a): Promise<SyncOut> => {
+  await ctx.runQuery(internal.connections.owned, a);
+  return runSync(ctx, a.connectionId);
+} });
+
+export const unlink = action({ args: { connectionId: v.id('connections') }, handler: async (ctx, a): Promise<void> => {
+  const c: Doc<'connections'> = await ctx.runQuery(internal.connections.owned, a);
+  const p = plaid();
+  if (c.provider === 'plaid' && c.secret && p) await p.remove(await open(c.secret));
+  while (!(await ctx.runMutation(internal.connections.purge, { connectionId: c._id }))) { /* batches */ }
+} });
+
+export const purge = internalMutation({ args: { connectionId: v.id('connections') }, handler: async (ctx, a) => {
+  const c = await ctx.db.get(a.connectionId);
+  if (!c) return true;
+  const txs = await ctx.db.query('transactions').withIndex('by_connection', (q) => q.eq('connectionId', c._id)).take(2000);
+  for (const t of txs) await ctx.db.delete(t._id);
+  if (txs.length === 2000) return false;
+  for (const ac of await ctx.db.query('accounts').withIndex('by_connection', (q) => q.eq('connectionId', c._id)).collect()) await ctx.db.delete(ac._id);
+  await ctx.db.delete(c._id);
+  await logEvent(ctx, c.userId, 'connection_removed', { provider: c.provider, institution: c.institution });
+  return true;
+} });
+
+// ── Syncing ────────────────────────────────────────────────────────────────────
+type SyncOut = { ok: boolean; skipped?: boolean; added?: number; error?: string; reauth?: boolean };
+const CHUNK = 400;
+const STALE_MS = 10 * 60_000;
+
+async function runSync(ctx: ActionCtx, connectionId: Id<'connections'>): Promise<SyncOut> {
+  const conn: Doc<'connections'> | null = await ctx.runMutation(internal.connections.begin, { connectionId });
+  if (!conn) return { ok: true, skipped: true };
+  try {
+    let r: SyncResult;
+    if (conn.provider === 'demo') r = demoSync();
+    else if (conn.provider === 'plaid') {
+      const p = plaid() ?? (() => { throw new ProviderError('Plaid is not configured.'); })();
+      r = await p.sync(await open(conn.secret!), conn.cursor ?? null);
+    } else r = await simplefin().sync(await open(conn.secret!), conn.cursor ?? null);
+
+    await ctx.runMutation(internal.connections.applyAccounts, { connectionId, accounts: r.accounts, removed: r.removed });
+    if (r.replaceAll) while (!(await ctx.runMutation(internal.connections.clearTransactions, { connectionId }))) { /* batches */ }
+    const rows = [...r.added, ...r.modified].map((t) => ({ ...t, amount: Math.round(t.amount * 100) / 100 }));
+    for (let i = 0; i < rows.length; i += CHUNK) {
+      await ctx.runMutation(internal.connections.upsertTransactions, { connectionId, rows: rows.slice(i, i + CHUNK) });
+    }
+    await ctx.runMutation(internal.connections.finish, { connectionId, cursor: r.cursor ?? undefined, institution: r.institution });
+    return { ok: true, added: r.added.length };
+  } catch (err) {
+    const pe = err instanceof ProviderError ? err : null;
+    const message = pe ? pe.message : 'Sync failed. We will try again later.';
+    if (!pe) console.error('sync failed', connectionId, err);
+    await ctx.runMutation(internal.connections.failed, { connectionId, reauth: pe?.kind === 'reauth', message, code: pe?.code ?? '' });
+    return { ok: false, error: message, reauth: pe?.kind === 'reauth' };
+  }
+}
+
+/** Marks a sync as running and returns the connection, or null if one is already running. */
+export const begin = internalMutation({ args: { connectionId: v.id('connections') }, handler: async (ctx, a) => {
+  const c = await ctx.db.get(a.connectionId);
+  if (!c || (c.syncStartedAt && Date.now() - c.syncStartedAt < STALE_MS)) return null;
+  await ctx.db.patch(c._id, { status: 'syncing', error: undefined, syncStartedAt: Date.now() });
+  return c;
+} });
+
+const accountV = v.object({ externalId: v.string(), name: v.string(), mask: v.union(v.string(), v.null()), type: v.union(v.string(), v.null()), currency: v.union(v.string(), v.null()), balance: v.union(v.number(), v.null()) });
+export const applyAccounts = internalMutation({
+  args: { connectionId: v.id('connections'), accounts: v.array(accountV), removed: v.array(v.string()) },
+  handler: async (ctx, a) => {
+    const c = (await ctx.db.get(a.connectionId))!;
+    for (const acc of a.accounts) {
+      const ex = await ctx.db.query('accounts').withIndex('by_connection', (q) => q.eq('connectionId', c._id).eq('externalId', acc.externalId)).unique();
+      if (ex) await ctx.db.patch(ex._id, acc); else await ctx.db.insert('accounts', { ...acc, userId: c.userId, connectionId: c._id });
+    }
+    for (const ext of a.removed) {
+      const t = await ctx.db.query('transactions').withIndex('by_connection', (q) => q.eq('connectionId', c._id).eq('externalId', ext)).unique();
+      if (t) await ctx.db.delete(t._id);
+    }
+  },
+});
+export const clearTransactions = internalMutation({ args: { connectionId: v.id('connections') }, handler: async (ctx, a) => {
+  const rows = await ctx.db.query('transactions').withIndex('by_connection', (q) => q.eq('connectionId', a.connectionId)).take(2000);
+  for (const r of rows) await ctx.db.delete(r._id);
+  return rows.length < 2000;
+} });
+const txV = v.object({ externalId: v.string(), accountExternalId: v.union(v.string(), v.null()), postedOn: v.string(), description: v.string(), amount: v.number(), pending: v.boolean() });
+export const upsertTransactions = internalMutation({
+  args: { connectionId: v.id('connections'), rows: v.array(txV) },
+  handler: async (ctx, a) => {
+    const c = (await ctx.db.get(a.connectionId))!;
+    const accts = await ctx.db.query('accounts').withIndex('by_connection', (q) => q.eq('connectionId', c._id)).collect();
+    const label = new Map(accts.map((x) => [x.externalId, accountLabel(x)]));
+    for (const t of a.rows) {
+      const doc = {
+        userId: c.userId, connectionId: c._id, externalId: t.externalId, accountExternalId: t.accountExternalId,
+        account: t.accountExternalId ? label.get(t.accountExternalId) ?? null : null,
+        date: t.postedOn, desc: t.description, amount: t.amount, pending: t.pending,
+      };
+      const ex = await ctx.db.query('transactions').withIndex('by_connection', (q) => q.eq('connectionId', c._id).eq('externalId', t.externalId)).unique();
+      if (ex) await ctx.db.replace(ex._id, doc); else await ctx.db.insert('transactions', doc);
+    }
+  },
+});
+export const finish = internalMutation({
+  args: { connectionId: v.id('connections'), cursor: v.optional(v.string()), institution: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    const c = (await ctx.db.get(a.connectionId))!;
+    await ctx.db.patch(c._id, {
+      status: 'active', error: undefined, cursor: a.cursor, lastSyncedAt: Date.now(), syncStartedAt: undefined,
+      ...(a.institution && (!c.institution || c.institution === 'SimpleFIN') ? { institution: a.institution } : {}),
+    });
+  },
+});
+export const failed = internalMutation({
+  args: { connectionId: v.id('connections'), reauth: v.boolean(), message: v.string(), code: v.string() },
+  handler: async (ctx, a) => {
+    const c = await ctx.db.get(a.connectionId);
+    if (!c) return;
+    await ctx.db.patch(c._id, { status: a.reauth ? 'reauth' : 'error', error: a.message, syncStartedAt: undefined });
+    await logEvent(ctx, c.userId, 'connection_error', { provider: c.provider, code: a.code });
+  },
+});
+
+// ── Background sync: Pro only (each sync costs money at Plaid) ───────────────
+export const due = internalQuery({ args: { hours: v.number() }, handler: async (ctx, a) => {
+  const cutoff = Date.now() - a.hours * 3_600_000;
+  const pros = await ctx.db.query('users').withIndex('by_plan', (q) => q.eq('plan', 'pro')).collect();
+  const out: Id<'connections'>[] = [];
+  for (const u of pros) {
+    const conns: Doc<'connections'>[] = await ctx.db.query('connections').withIndex('by_user', (q) => q.eq('userId', u._id)).collect();
+    for (const c of conns) {
+      if (c.provider !== 'demo' && (c.status === 'active' || c.status === 'error') && (c.lastSyncedAt ?? 0) < cutoff) out.push(c._id);
+      if (out.length >= 25) return out;
+    }
+  }
+  return out;
+} });
+export const scheduledSync = internalAction({ args: {}, handler: async (ctx): Promise<void> => {
+  const ids: Id<'connections'>[] = await ctx.runQuery(internal.connections.due, { hours: Number(process.env.SYNC_HOURS || 6) });
+  for (const id of ids) await runSync(ctx, id);
+} });

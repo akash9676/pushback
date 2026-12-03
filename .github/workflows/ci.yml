@@ -21,4 +21,9 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
+      # The cloud build must compile too (placeholder values; nothing is deployed here).
+      - run: npm run build:cloud
+        env:
+          VITE_CONVEX_URL: https://example.convex.cloud
+          VITE_WORKOS_CLIENT_ID: client_ci
       - run: docker build -t pushback .

@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY apps/cloud/package.json apps/cloud/
 RUN npm ci || npm install --no-audit --no-fund
 COPY . .
 RUN npm run build && npm prune --omit=dev

@@ -68,9 +68,9 @@ export async function buildApp(env: Env, db: DB, deps: { stripe?: Stripe } = {})
     env, db, secure, publicUrl,
     sessions: new Sessions(db, secure),
     vault: new Vault(encryptionKey(env)),
-    plaid: plaidEnabled(env) ? new Plaid(env) : null,
+    plaid: plaidEnabled(env) ? new Plaid({ clientId: env.PLAID_CLIENT_ID, secret: env.PLAID_SECRET, env: env.PLAID_ENV, countryCodes: env.PLAID_COUNTRY_CODES }) : null,
     stripe: deps.stripe ?? (billingEnabled(env) ? new Stripe(env.STRIPE_SECRET_KEY) : null),
-    simplefin: new SimpleFIN(env),
+    simplefin: new SimpleFIN(env.SIMPLEFIN_ALLOWED_HOSTS),
     workos: workosEnabled(env)
       ? new WorkOS(env, env.WORKOS_REDIRECT_URI || `${(env.PUBLIC_URL || `http://localhost:${env.PORT}`).replace(/\/$/, '')}/api/auth/workos/callback`)
       : null,

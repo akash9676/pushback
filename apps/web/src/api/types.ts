@@ -2,7 +2,7 @@ import type { Insights, Action } from '@pushback/core';
 export type { Insights, Item, Action, Alert, Service, Upcoming, Trial, Verification } from '@pushback/core';
 
 export interface Config {
-  mode: 'server' | 'demo';
+  mode: 'server' | 'demo' | 'cloud';
   auth: { password: boolean; workos: boolean; signup: boolean };
   providers: { plaid: string | null; simplefin: boolean; demo: boolean };
   /** Only on a paid hosted instance. Self-hosted servers and the demo have everything unlocked. */
@@ -57,6 +57,8 @@ export interface Api {
   signIn(input: { email: string; password: string }): Promise<void>;
   signOut(): Promise<{ redirect?: string | null }>;
   workosUrl(intent: 'signin' | 'signup'): string;
+  /** When set, sign-in starts in code (AuthKit's PKCE redirect) instead of following workosUrl. */
+  startWorkos?(intent: 'signin' | 'signup'): void;
   updateProfile(patch: { name?: string; preferences?: User['preferences'] }): Promise<User>;
   changePassword(current: string | undefined, next: string): Promise<void>;
   sessions(): Promise<SessionInfo[]>;

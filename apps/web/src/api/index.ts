@@ -1,18 +1,13 @@
-import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { HttpApi } from './http';
-import { DemoApi } from './demo';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { createApi } from '@backend';
 import type { Api, Action, Insights, Item } from './types';
+import { keys, queryClient } from './query';
 
+export { keys, queryClient };
 export const IS_DEMO = import.meta.env.MODE === 'demo';
-export const api: Api = IS_DEMO ? new DemoApi() : new HttpApi();
-
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { staleTime: 30_000, refetchOnWindowFocus: true, retry: (n, e: any) => n < 2 && !(e && e.status >= 400 && e.status < 500) },
-  },
-});
-
-export const keys = { config: ['config'], me: ['me'], insights: ['insights'], connections: ['connections'], sessions: ['sessions'], activity: ['activity'] } as const;
+/** Pushback Cloud: the hosted service on Convex (see apps/cloud). */
+export const IS_CLOUD = import.meta.env.MODE === 'cloud';
+export const api: Api = createApi();
 
 export const useConfig = () => useQuery({ queryKey: keys.config, queryFn: () => api.config(), staleTime: Infinity });
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api.me(), staleTime: 60_000 });

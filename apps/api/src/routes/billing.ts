@@ -67,7 +67,7 @@ export async function billingRoutes(app: FastifyInstance, ctx: Ctx) {
     scope.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
     scope.post(WEBHOOK_PATH, { config: { rateLimit: { max: 600, timeWindow: '1 minute' } } }, async (req, reply) => {
       const sig = req.headers['stripe-signature'];
-      const event = Buffer.isBuffer(req.body) ? verifyWebhook(req.body, Array.isArray(sig) ? sig[0] : sig, env.STRIPE_WEBHOOK_SECRET) : null;
+      const event = Buffer.isBuffer(req.body) ? await verifyWebhook(req.body, Array.isArray(sig) ? sig[0] : sig, env.STRIPE_WEBHOOK_SECRET) : null;
       if (!event) return reply.status(400).send({ error: 'Invalid signature.', code: 'bad_signature' });
       const obj = event.data?.object ?? {};
       let subId: string | null = null;

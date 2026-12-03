@@ -1,0 +1,34 @@
+name: Deploy Pushback Cloud
+
+# Manual: pushes the Convex functions and builds the cloud web app (apps/web --mode cloud).
+# Needs repo secret CONVEX_DEPLOY_KEY (Convex dashboard → Settings → Deploy key) and repo
+# variables VITE_WORKOS_CLIENT_ID, and optionally VITE_WORKOS_API_HOSTNAME / VITE_WORKOS_REDIRECT_URI.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci || npm install --no-audit --no-fund
+      - run: npm test -w @pushback/cloud
+      - name: Deploy Convex functions, then build the web app against them
+        working-directory: apps/cloud
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          VITE_WORKOS_CLIENT_ID: ${{ vars.VITE_WORKOS_CLIENT_ID }}
+          VITE_WORKOS_API_HOSTNAME: ${{ vars.VITE_WORKOS_API_HOSTNAME }}
+          VITE_WORKOS_REDIRECT_URI: ${{ vars.VITE_WORKOS_REDIRECT_URI }}
+        run: npx convex deploy --cmd "npm run build:cloud -w @pushback/web" --cmd-url-env-var-name VITE_CONVEX_URL
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pushback-cloud-web
+          path: apps/web/dist-cloud

@@ -1,0 +1,24 @@
+{
+  "name": "@pushback/cloud",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pushback Cloud: the hosted service, on Convex. Self-hosting uses apps/api + PostgreSQL instead.",
+  "scripts": {
+    "dev": "convex dev",
+    "deploy": "convex deploy",
+    "codegen": "convex codegen",
+    "test": "vitest run",
+    "typecheck": "tsc -p convex --noEmit"
+  },
+  "dependencies": {
+    "@pushback/core": "*",
+    "convex": "1.51.0"
+  },
+  "devDependencies": {
+    "@edge-runtime/vm": "5.0.0",
+    "convex-test": "0.0.72",
+    "typescript": "5.9",
+    "vitest": "3.2.4"
+  }
+}

@@ -11,9 +11,10 @@
     "dev": "npm run dev -w @pushback/api & npm run dev -w @pushback/web",
     "build": "npm run build -w @pushback/web && npm run build -w @pushback/api",
     "build:demo": "npm run build:demo -w @pushback/web",
+    "build:cloud": "npm run build:cloud -w @pushback/web",
     "start": "npm run start -w @pushback/api",
-    "test": "npm test -w @pushback/core && npm test -w @pushback/api",
-    "typecheck": "npm run typecheck -w @pushback/api && npm run typecheck -w @pushback/web",
+    "test": "npm test -w @pushback/core && npm test -w @pushback/api && npm test -w @pushback/cloud",
+    "typecheck": "npm run typecheck -w @pushback/api && npm run typecheck -w @pushback/web && npm run typecheck -w @pushback/cloud",
     "db:generate": "npm run db:generate -w @pushback/api"
   }
 }

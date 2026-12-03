@@ -17,3 +17,7 @@ export class ProviderError extends Error {
 }
 
 export const MAX_HISTORY_DAYS = 730;
+
+/** AbortSignal.timeout where the runtime has it (Node does; some edge runtimes don't). */
+export const timeout = (ms: number): AbortSignal | undefined =>
+  typeof AbortSignal !== 'undefined' && typeof (AbortSignal as any).timeout === 'function' ? AbortSignal.timeout(ms) : undefined;

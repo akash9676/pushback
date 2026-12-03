@@ -62,14 +62,14 @@ const hook = (p: object, secret?: string) => {
   return app.inject({ method: 'POST', url: '/api/billing/webhook', headers: { 'content-type': 'application/json', 'stripe-signature': header }, payload: body });
 };
 
-test('webhook signatures: valid passes; forged, stale and missing fail', () => {
+test('webhook signatures: valid passes; forged, stale and missing fail', async () => {
   const { body, header } = signed({ id: 'evt_1', type: 'x', data: { object: {} } });
-  assert.ok(verifyWebhook(Buffer.from(body), header, WHSEC));
-  assert.equal(verifyWebhook(Buffer.from(body), header, 'whsec_other'), null);
-  assert.equal(verifyWebhook(Buffer.from(body + ' '), header, WHSEC), null);
-  assert.equal(verifyWebhook(Buffer.from(body), undefined, WHSEC), null);
+  assert.ok(await verifyWebhook(Buffer.from(body), header, WHSEC));
+  assert.equal(await verifyWebhook(Buffer.from(body), header, 'whsec_other'), null);
+  assert.equal(await verifyWebhook(Buffer.from(body + ' '), header, WHSEC), null);
+  assert.equal(await verifyWebhook(Buffer.from(body), undefined, WHSEC), null);
   const old = signed({ id: 'evt_2' }, WHSEC, Math.floor(Date.now() / 1000) - 3600);
-  assert.equal(verifyWebhook(Buffer.from(old.body), old.header, WHSEC), null);
+  assert.equal(await verifyWebhook(Buffer.from(old.body), old.header, WHSEC), null);
 });
 
 test('hosted free plan: one bank, no calendar; config shows prices', async () => {

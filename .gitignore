@@ -1,8 +1,10 @@
 node_modules/
 dist/
 dist-demo/
+dist-cloud/
 data/
 .env
+.env.local
 *.log
 .DS_Store
 *.tsbuildinfo

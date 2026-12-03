@@ -4,6 +4,7 @@ import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { LazyMotion, MotionConfig } from 'motion/react';
 import { queryClient, useMe, prefetchInsights } from './api';
+import { Backend } from '@backend';
 import { Shell } from './components/Shell';
 import { ToastProvider, Skeleton } from './components/ui';
 import './styles.css';
@@ -92,6 +93,7 @@ prefetchInsights();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
+      <Backend>
       <LazyMotion features={loadFeatures} strict>
         <MotionConfig reducedMotion="user">
           <ToastProvider>
@@ -111,6 +113,7 @@ createRoot(document.getElementById('root')!).render(
           </ToastProvider>
         </MotionConfig>
       </LazyMotion>
+      </Backend>
     </QueryClientProvider>
   </StrictMode>,
 );

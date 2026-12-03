@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { timeout } from '../providers/types.js';
 
 /**
  * The few Stripe calls Pushback needs, over plain HTTPS (no SDK, so no extra dependency surface).
@@ -23,7 +23,7 @@ export class Stripe {
       method,
       headers: { authorization: `Bearer ${this.key}`, ...(body ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
       body,
-      signal: AbortSignal.timeout(15_000),
+      signal: timeout(15_000),
     });
     const json = (await res.json().catch(() => ({}))) as any;
     if (!res.ok) throw new Error(`Stripe ${path}: ${json?.error?.message || res.status}`);
@@ -65,20 +65,28 @@ export class Stripe {
 /**
  * Verifies the Stripe-Signature header (HMAC-SHA256 over "timestamp.body") and returns the event.
  * Returns null for anything forged, replayed (older than 5 minutes) or malformed.
+ * Web Crypto only, so it runs the same on Node and in Convex.
  */
-export function verifyWebhook(raw: Buffer, header: string | undefined, secret: string, now = Date.now()) {
+export async function verifyWebhook(raw: Uint8Array, header: string | null | undefined, secret: string, now = Date.now()) {
   if (!header) return null;
   const parts = header.split(',').map((p) => p.split('=') as [string, string]);
   const t = Number(parts.find(([k]) => k === 't')?.[1]);
   const sigs = parts.filter(([k]) => k === 'v1').map(([, v]) => v);
   if (!Number.isFinite(t) || !sigs.length || Math.abs(now / 1000 - t) > 300) return null;
-  const expected = createHmac('sha256', secret).update(`${t}.`).update(raw).digest();
-  const ok = sigs.some((s) => {
-    const got = Buffer.from(s, 'hex');
-    return got.length === expected.length && timingSafeEqual(got, expected);
-  });
-  if (!ok) return null;
-  try { return JSON.parse(raw.toString('utf8')) as { id: string; type: string; data: { object: any } }; } catch { return null; }
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signed = new Uint8Array(await crypto.subtle.sign('HMAC', key, concat(new TextEncoder().encode(`${t}.`), raw)));
+  if (!sigs.some((s) => equal(fromHex(s), signed))) return null;
+  try { return JSON.parse(new TextDecoder().decode(raw)) as { id: string; type: string; data: { object: any } }; } catch { return null; }
+}
+
+const concat = (a: Uint8Array, b: Uint8Array) => { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
+const fromHex = (h: string) => (/^[0-9a-f]+$/i.test(h) && h.length % 2 === 0 ? Uint8Array.from(h.match(/../g)!, (x) => parseInt(x, 16)) : new Uint8Array());
+/** Constant-time compare: the time taken doesn't reveal how many bytes matched. */
+function equal(a: Uint8Array, b: Uint8Array) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
+  return d === 0;
 }
 
 /** Statuses where the person keeps Pro. past_due keeps access while Stripe retries the card. */
