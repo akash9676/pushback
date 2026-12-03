@@ -2,8 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import { m } from 'motion/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { House, Layers, Landmark, Settings, LogOut, Moon, Sun, Monitor, ArrowUpRight, Gem } from 'lucide-react';
-import { api, IS_DEMO, useMe } from '../api';
+import { House, Layers, Landmark, Settings, LogOut, Moon, Sun, Monitor, Gem } from 'lucide-react';
+import { api, useMe } from '../api';
 import { cn } from '../lib/cn';
 import { Logo, spring, REPO_URL, GithubMark } from './ui';
 
@@ -40,16 +40,6 @@ export function ThemeToggle({ className }: { className?: string }) {
 
 function isActive(path: string, to: string) { return to === '/' ? path === '/' : path.startsWith(to); }
 
-export function DemoBanner() {
-  if (!IS_DEMO) return null;
-  return (
-    <div className="relative z-30 flex items-center justify-center gap-2 bg-ink px-4 py-1.5 text-center text-[12px] text-bg">
-      <span className="opacity-80"><span className="sm:hidden">Demo data, in your browser.</span><span className="hidden sm:inline">Live demo with made-up data. Nothing leaves your browser.</span></span>
-      <a href={REPO_URL + '#self-host'} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium underline-offset-2 hover:underline"><span className="sm:hidden">Self-host</span><span className="hidden sm:inline">Self-host to link real banks</span><ArrowUpRight className="size-3" /></a>
-    </div>
-  );
-}
-
 export function Shell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const { data: me } = useMe();
@@ -63,9 +53,8 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-dvh">
-      <DemoBanner />
       {/* Desktop sidebar */}
-      <aside className="fixed bottom-0 left-0 top-auto hidden w-[232px] flex-col border-r border-line px-3 pb-4 pt-5 md:flex" style={{ top: IS_DEMO ? 30 : 0 }}>
+      <aside className="fixed bottom-0 left-0 top-0 hidden w-[232px] flex-col border-r border-line px-3 pb-4 pt-5 md:flex">
         <NavLink to="/" className="mb-7 px-2.5"><Logo /></NavLink>
         <nav className="flex flex-col gap-0.5">
           {NAV.map(({ to, label, icon: Icon }) => {

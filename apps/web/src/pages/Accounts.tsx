@@ -85,7 +85,7 @@ function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
       badge: null, disabled: !config?.providers.demo || hasDemo, why: hasDemo ? 'Already linked' : 'Turned off on this server',
       go: () => run('demo', () => api.linkDemo()),
     },
-  ];
+  ].filter((o) => o.id !== 'demo' || config?.providers.demo); // a real account never sees the made-up bank
 
   return (
     <Dialog open={open} onClose={onClose} title={step === 'pick' ? 'Link an account' : 'Connect SimpleFIN'} wide>

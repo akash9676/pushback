@@ -1,13 +1,12 @@
 import { useEffect, useState, type MouseEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { m } from 'motion/react';
-import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Check, Copy, Lock, Server } from 'lucide-react';
-import { api, IS_DEMO, keys, useConfig, useMe } from '../api';
+import { IS_MARKETING, useConfig, useMe } from '../api';
 import { PRO_FEATURES } from '../components/Plan';
 import { cn } from '../lib/cn';
-import { Button, Logo, Monogram, Badge, REPO_URL, GithubMark, ease, spring } from '../components/ui';
-import { DemoBanner, ThemeToggle } from '../components/Shell';
+import { Button, Logo, Monogram, Badge, Skeleton, REPO_URL, GithubMark, ease, spring } from '../components/ui';
+import { ThemeToggle } from '../components/Shell';
 
 const HERO_ROWS = [
   { name: 'Claude', sub: 'Max 20x · seat 1 of 2', amount: '$200.00', tag: null },
@@ -34,21 +33,13 @@ function jump(id: string) {
 }
 
 export function Landing({ section }: { section?: 'pricing' } = {}) {
-  const nav = useNavigate();
-  const { data: me } = useMe();
-  const qc = useQueryClient();
-  const [busy, setBusy] = useState(false);
+  const meQuery = useMe();
+  // The marketing site has no account of its own; the demo account lives in the live preview.
+  const me = IS_MARKETING ? null : meQuery.data;
   const [copied, setCopied] = useState(false);
-  const tryDemo = async () => {
-    setBusy(true);
-    await api.signIn({ email: 'you@example.com', password: 'demo' });
-    await api.linkDemo().catch(() => undefined);
-    await qc.invalidateQueries({ queryKey: keys.me });
-    nav('/');
-  };
   const { data: config } = useConfig();
   const billing = config?.billing?.enabled ? config.billing : null;
-  const showPricing = IS_DEMO || !!billing;
+  const showPricing = IS_MARKETING || !!billing;
   // /pricing opens the page scrolled to the plans.
   useEffect(() => {
     if (!section || !showPricing) return;
@@ -59,69 +50,90 @@ export function Landing({ section }: { section?: 'pricing' } = {}) {
 
   return (
     <div className="min-h-dvh overflow-x-clip">
-      <DemoBanner />
       <header className="mx-auto flex h-16 max-w-[1080px] items-center justify-between px-4 sm:px-6">
         <Logo />
         <div className="flex items-center gap-2">
           {showPricing && <a href="#/pricing" onClick={jump('pricing')} className="hidden h-9 items-center rounded-lg px-3 text-sm text-muted hover:text-ink sm:inline-flex">Pricing</a>}
           <ThemeToggle className="hidden sm:inline-flex" />
           <a href={REPO_URL} target="_blank" rel="noreferrer" className="grid size-9 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink" aria-label="Source code on GitHub"><GithubMark className="size-4" /></a>
-          {me ? <Link to="/"><Button size="sm" variant="primary">Open app<ArrowRight className="size-3.5" /></Button></Link>
-            : !IS_DEMO && <Link to="/signin"><Button size="sm" variant="ghost">Sign in</Button></Link>}
+          {IS_MARKETING ? (
+            APP_URL && <>
+              <a href={`${APP_URL}/#/signin`} className="hidden sm:block"><Button size="sm" variant="ghost">Sign in</Button></a>
+              <a href={`${APP_URL}/#/signup`}><Button size="sm" variant="primary">Get started</Button></a>
+            </>
+          ) : me ? <Link to="/"><Button size="sm" variant="primary">Open app<ArrowRight className="size-3.5" /></Button></Link>
+            : <Link to="/signin"><Button size="sm" variant="ghost">Sign in</Button></Link>}
         </div>
       </header>
 
-      <section className="mx-auto grid max-w-[1080px] items-center gap-12 px-4 pb-20 pt-10 sm:px-6 md:grid-cols-[1.05fr_1fr] md:pt-20">
-        <m.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }}>
-          <Badge className="mb-6 h-6 px-2.5 text-[12px]"><Lock className="size-3" />Open source · self-hostable · no ads</Badge>
-          <h1 className="text-[40px] font-semibold leading-[1.02] tracking-[-0.04em] sm:text-[56px]">
-            Find every subscription.<br /><span className="text-muted">Cancel the ones you don’t use.</span>
-          </h1>
-          <p className="mt-6 max-w-[46ch] text-[16px] leading-relaxed text-ink-2">
-            Link your bank and Pushback finds every recurring charge, including the forgotten ones, the price hikes, and that second Claude seat. It walks you through cancelling, then checks your bank to make sure the charges stopped.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            {me ? (
-              <Link to="/"><Button variant="primary" size="lg">Open your dashboard<ArrowRight className="size-4" /></Button></Link>
-            ) : IS_DEMO ? (
-              <Button variant="primary" size="lg" onClick={tryDemo} loading={busy} icon={!busy && <ArrowRight className="size-4" />} className="flex-row-reverse">Try the live demo</Button>
-            ) : (
-              <>
-                <Link to="/signup"><Button variant="primary" size="lg">Create account<ArrowRight className="size-4" /></Button></Link>
-                <Link to="/signin"><Button size="lg">Sign in</Button></Link>
-              </>
-            )}
-            <a href="#/home" onClick={jump('self-host')}><Button size="lg" variant="ghost" icon={<Server className="size-4" />}>Self-host it</Button></a>
-          </div>
-          {IS_DEMO && !me && <p className="mt-3 text-[13px] text-muted">No sign-up. Uses Demo Bank with two years of made-up transactions.</p>}
-        </m.div>
-
-        <m.div initial={{ opacity: 0, y: 24, rotate: 1.5 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ ...spring, delay: 0.15 }} className="relative">
-          <div className="absolute -inset-6 -z-10 rounded-[32px] bg-[radial-gradient(60%_60%_at_60%_40%,color-mix(in_oklab,var(--ink)_7%,transparent),transparent)]" />
-          <div className="rounded-[20px] bg-surface p-2 shadow-pop hairline">
-            <div className="flex items-baseline justify-between px-4 pb-3 pt-3">
-              <div>
-                <p className="text-[12px] text-muted">You pay each month</p>
-                <p className="num text-[32px] font-semibold tracking-tight">$944.03</p>
-              </div>
-              <Badge tone="pos">$720 a year saved</Badge>
+      {IS_MARKETING ? (
+        <>
+          <m.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }}
+            className="mx-auto max-w-[1040px] px-4 pt-12 text-center sm:px-6 md:pt-20">
+            <Badge className="mb-6 h-6 px-2.5 text-[12px]"><Lock className="size-3" />Open source · self-hostable · no ads</Badge>
+            <h1 className="text-[40px] font-semibold leading-[1.02] tracking-[-0.04em] sm:text-[64px]">
+              Find every subscription.<br /><span className="text-muted">Cancel the ones you don’t use.</span>
+            </h1>
+            <p className="mx-auto mt-6 max-w-[56ch] text-[16px] leading-relaxed text-ink-2">
+              Link your bank and Pushback finds every recurring charge, including the forgotten ones, the price hikes, and that second Claude seat. It walks you through cancelling, then checks your bank to make sure the charges stopped.
+            </p>
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
+              {APP_URL && <a href={`${APP_URL}/#/signup`}><Button variant="primary" size="lg">Get started free<ArrowRight className="size-4" /></Button></a>}
+              <a href="#/" onClick={jump('self-host')}><Button size="lg" icon={<Server className="size-4" />}>Self-host it</Button></a>
             </div>
-            <m.ul initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.09, delayChildren: 0.45 } } }} className="space-y-0.5">
-              {HERO_ROWS.map((r, i) => (
-                <m.li key={i} variants={{ hidden: { opacity: 0, x: 16 }, show: { opacity: 1, x: 0, transition: { duration: 0.5, ease } } }}
-                  className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-sunken">
-                  <Monogram name={r.name} size={34} />
-                  <div className="min-w-0 flex-1">
-                    <p className={`truncate text-sm font-medium ${r.tag === 'stopped' ? 'text-muted line-through decoration-1' : ''}`}>{r.name}</p>
-                    <p className={`truncate text-[12px] ${r.tag === 'hike' ? 'text-warn' : r.tag === 'stopped' ? 'text-pos' : 'text-muted'}`}>{r.sub}</p>
-                  </div>
-                  <span className={`num text-sm ${r.tag === 'stopped' ? 'text-faint line-through' : ''}`}>{r.amount}</span>
-                </m.li>
-              ))}
-            </m.ul>
-          </div>
-        </m.div>
-      </section>
+          </m.section>
+          <LivePreview />
+        </>
+      ) : (
+        <section className="mx-auto grid max-w-[1080px] items-center gap-12 px-4 pb-20 pt-10 sm:px-6 md:grid-cols-[1.05fr_1fr] md:pt-20">
+          <m.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }}>
+            <Badge className="mb-6 h-6 px-2.5 text-[12px]"><Lock className="size-3" />Open source · self-hostable · no ads</Badge>
+            <h1 className="text-[40px] font-semibold leading-[1.02] tracking-[-0.04em] sm:text-[56px]">
+              Find every subscription.<br /><span className="text-muted">Cancel the ones you don’t use.</span>
+            </h1>
+            <p className="mt-6 max-w-[46ch] text-[16px] leading-relaxed text-ink-2">
+              Link your bank and Pushback finds every recurring charge, including the forgotten ones, the price hikes, and that second Claude seat. It walks you through cancelling, then checks your bank to make sure the charges stopped.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              {me ? (
+                <Link to="/"><Button variant="primary" size="lg">Open your dashboard<ArrowRight className="size-4" /></Button></Link>
+              ) : (
+                <>
+                  <Link to="/signup"><Button variant="primary" size="lg">Create account<ArrowRight className="size-4" /></Button></Link>
+                  <Link to="/signin"><Button size="lg">Sign in</Button></Link>
+                </>
+              )}
+              <a href="#/home" onClick={jump('self-host')}><Button size="lg" variant="ghost" icon={<Server className="size-4" />}>Self-host it</Button></a>
+            </div>
+          </m.div>
+
+          <m.div initial={{ opacity: 0, y: 24, rotate: 1.5 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ ...spring, delay: 0.15 }} className="relative">
+            <div className="absolute -inset-6 -z-10 rounded-[32px] bg-[radial-gradient(60%_60%_at_60%_40%,color-mix(in_oklab,var(--ink)_7%,transparent),transparent)]" />
+            <div className="rounded-[20px] bg-surface p-2 shadow-pop hairline">
+              <div className="flex items-baseline justify-between px-4 pb-3 pt-3">
+                <div>
+                  <p className="text-[12px] text-muted">You pay each month</p>
+                  <p className="num text-[32px] font-semibold tracking-tight">$944.03</p>
+                </div>
+                <Badge tone="pos">$720 a year saved</Badge>
+              </div>
+              <m.ul initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.09, delayChildren: 0.45 } } }} className="space-y-0.5">
+                {HERO_ROWS.map((r, i) => (
+                  <m.li key={i} variants={{ hidden: { opacity: 0, x: 16 }, show: { opacity: 1, x: 0, transition: { duration: 0.5, ease } } }}
+                    className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-sunken">
+                    <Monogram name={r.name} size={34} />
+                    <div className="min-w-0 flex-1">
+                      <p className={`truncate text-sm font-medium ${r.tag === 'stopped' ? 'text-muted line-through decoration-1' : ''}`}>{r.name}</p>
+                      <p className={`truncate text-[12px] ${r.tag === 'hike' ? 'text-warn' : r.tag === 'stopped' ? 'text-pos' : 'text-muted'}`}>{r.sub}</p>
+                    </div>
+                    <span className={`num text-sm ${r.tag === 'stopped' ? 'text-faint line-through' : ''}`}>{r.amount}</span>
+                  </m.li>
+                ))}
+              </m.ul>
+            </div>
+          </m.div>
+        </section>
+      )}
 
       <section className="border-t border-line">
         <div className="mx-auto max-w-[1080px] px-4 py-20 sm:px-6">
@@ -198,15 +210,42 @@ export function Landing({ section }: { section?: 'pricing' } = {}) {
   );
 }
 
-/** Where the hosted service lives. On the hosted instance itself that's here; on the demo site it's configured at build time. */
-const CLOUD_URL = (import.meta.env.VITE_CLOUD_URL as string | undefined)?.replace(/\/$/, '') || '';
+/**
+ * Where Pushback Cloud (the real app) lives, as seen from the marketing site. On GitHub Pages it's
+ * the ./app/ folder next to this page unless VITE_CLOUD_URL points somewhere else.
+ */
+const APP_URL = IS_MARKETING ? ((import.meta.env.VITE_CLOUD_URL as string | undefined)?.replace(/\/$/, '') || './app') : '';
+
+/** The real app, running against a made-up demo account in this browser, framed like a window. */
+function LivePreview() {
+  const [ready, setReady] = useState(false);
+  return (
+    <m.div initial={{ opacity: 0, y: 32 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.2 }}
+      className="relative mx-auto mb-20 mt-14 max-w-[1180px] px-4 sm:px-6">
+      <div className="absolute inset-x-0 -top-10 -z-10 h-[70%] bg-[radial-gradient(50%_60%_at_50%_30%,color-mix(in_oklab,var(--ink)_8%,transparent),transparent)]" />
+      <div className="overflow-hidden rounded-[18px] bg-surface shadow-pop hairline">
+        <div className="flex h-10 items-center border-b border-line px-4">
+          <div className="flex w-14 gap-1.5">{[0, 1, 2].map((i) => <span key={i} className="size-2.5 rounded-full bg-line-2" />)}</div>
+          <p className="mx-auto flex h-6 items-center gap-1.5 truncate rounded-md bg-sunken px-3 text-[12px] text-muted"><span className="size-1.5 shrink-0 rounded-full bg-pos" />Live demo · made-up data</p>
+          <span className="w-14" />
+        </div>
+        <div className="relative h-[600px] sm:h-[700px]">
+          {!ready && <div className="absolute inset-0 grid place-items-center"><Skeleton className="h-1 w-24 rounded-full" /></div>}
+          <iframe src="?embed#/" title="Pushback live demo" onLoad={() => setReady(true)}
+            className={cn('block size-full border-0 transition-opacity duration-500', ready ? 'opacity-100' : 'opacity-0')} />
+        </div>
+      </div>
+      <p className="mt-4 text-center text-[13px] text-muted">The real app with a made-up account and two years of fake transactions. Click around: nothing leaves your browser.</p>
+    </m.div>
+  );
+}
 
 function Pricing({ billing }: { billing: { monthly: string; yearly: string | null; freeConnections: number } | null }) {
   const monthly = billing?.monthly ?? ((import.meta.env.VITE_PRO_MONTHLY as string | undefined) || '$4');
   const yearly = billing ? billing.yearly : ((import.meta.env.VITE_PRO_YEARLY as string | undefined) || '$36');
   const freeBanks = billing?.freeConnections ?? 1;
-  // On the hosted instance, sign up right here. On the demo site, go to the hosted instance if there is one.
-  const signup = billing ? '#/signup' : CLOUD_URL ? `${CLOUD_URL}/#/signup` : null;
+  // On the hosted instance, sign up right here. On the marketing site, go to the hosted app.
+  const signup = billing ? '#/signup' : APP_URL ? `${APP_URL}/#/signup` : null;
   const plans = [
     {
       name: 'Self-hosted', price: 'Free', per: 'forever', blurb: 'The whole app on your own server. Your data never leaves it.',

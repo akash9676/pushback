@@ -3,10 +3,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { m } from 'motion/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, KeyRound } from 'lucide-react';
-import { api, IS_DEMO, keys, useConfig } from '../api';
+import { api, IS_CLOUD, IS_DEMO, keys, useConfig } from '../api';
 import { ApiError } from '../api/types';
 import { Button, Field, Input, Logo, spring } from '../components/ui';
-import { DemoBanner } from '../components/Shell';
 
 export function Auth({ mode }: { mode: 'signin' | 'signup' }) {
   const { data: config } = useConfig();
@@ -37,10 +36,12 @@ export function Auth({ mode }: { mode: 'signin' | 'signup' }) {
 
   return (
     <div className="min-h-dvh">
-      <DemoBanner />
-      <div className="grid min-h-[calc(100dvh-30px)] place-items-center px-4 py-12">
+      <div className="grid min-h-dvh place-items-center px-4 py-12">
         <m.div initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring} className="w-full max-w-[380px]">
-          <Link to="/" className="mb-8 inline-block"><Logo /></Link>
+          {/* Pushback Cloud's home page is the marketing site (on GitHub Pages, the folder above /app/). */}
+          {IS_CLOUD
+            ? <a href={(import.meta.env.VITE_SITE_URL as string | undefined) || '../'} className="mb-8 inline-block"><Logo /></a>
+            : <Link to="/" className="mb-8 inline-block"><Logo /></Link>}
           <h1 className="text-[24px] font-semibold tracking-tight">{signup ? 'Create your account' : 'Welcome back'}</h1>
           <p className="mt-1 text-sm text-muted">
             {IS_DEMO ? 'This demo keeps a local account in your browser. Any email works.' : signup ? 'Then link a bank to see every subscription.' : 'Sign in to see your subscriptions.'}

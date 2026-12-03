@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { LazyMotion, MotionConfig } from 'motion/react';
-import { queryClient, useMe, prefetchInsights } from './api';
+import { queryClient, useMe, prefetchInsights, IS_CLOUD, IS_EMBED, IS_MARKETING } from './api';
 import { Backend } from '@backend';
 import { Shell } from './components/Shell';
 import { ToastProvider, Skeleton } from './components/ui';
@@ -78,7 +78,15 @@ function Home() {
   const { data: me, isLoading } = useMe();
   usePrefetchScreens(!!me);
   if (isLoading) return <Boot />;
-  return me ? <App><Overview /></App> : <Landing />;
+  if (me) return <App><Overview /></App>;
+  // Pushback Cloud has a separate marketing site, so signed out, the app goes straight to sign-in.
+  return IS_CLOUD ? <Navigate to="/signin" replace /> : <Landing />;
+}
+
+/** In the marketing page's live preview, links to the landing page open on the page itself. */
+function OnSite({ hash }: { hash: string }) {
+  useEffect(() => { try { window.top!.location.hash = hash; } catch { /* not same-origin */ } }, [hash]);
+  return <Navigate to="/" replace />;
 }
 
 function PublicOnly({ children }: { children: ReactNode }) {
@@ -107,7 +115,29 @@ class Crash extends Component<{ children: ReactNode }, { error: Error | null }> 
 }
 
 // Start loading data in parallel with the code for the first screen.
-prefetchInsights();
+if (!IS_MARKETING) prefetchInsights();
+
+const routes = IS_MARKETING ? (
+  // The public site: just the landing page. The demo app runs inside its live preview.
+  <Routes>
+    <Route path="/" element={<Landing />} />
+    <Route path="/pricing" element={<Landing section="pricing" />} />
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </Routes>
+) : (
+  <Routes>
+    <Route path="/" element={<Home />} />
+    {/* The public landing page, reachable even when signed in. */}
+    <Route path="/home" element={IS_EMBED ? <OnSite hash="#/" /> : <Landing />} />
+    <Route path="/pricing" element={IS_EMBED ? <OnSite hash="#/pricing" /> : <Landing section="pricing" />} />
+    <Route path="/signin" element={<PublicOnly><Auth mode="signin" /></PublicOnly>} />
+    <Route path="/signup" element={<PublicOnly><Auth mode="signup" /></PublicOnly>} />
+    <Route path="/subscriptions" element={<Private><Subscriptions /></Private>} />
+    <Route path="/accounts" element={<Private><Accounts /></Private>} />
+    <Route path="/settings" element={<Private><Settings /></Private>} />
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </Routes>
+);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -119,18 +149,7 @@ createRoot(document.getElementById('root')!).render(
           <ToastProvider>
             <HashRouter>
               <Suspense fallback={<Boot />}>
-                <Routes>
-                  <Route path="/" element={<Home />} />
-                  {/* The public landing page, reachable even when signed in. */}
-                  <Route path="/home" element={<Landing />} />
-                  <Route path="/pricing" element={<Landing section="pricing" />} />
-                  <Route path="/signin" element={<PublicOnly><Auth mode="signin" /></PublicOnly>} />
-                  <Route path="/signup" element={<PublicOnly><Auth mode="signup" /></PublicOnly>} />
-                  <Route path="/subscriptions" element={<Private><Subscriptions /></Private>} />
-                  <Route path="/accounts" element={<Private><Accounts /></Private>} />
-                  <Route path="/settings" element={<Private><Settings /></Private>} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
+                {routes}
               </Suspense>
             </HashRouter>
           </ToastProvider>

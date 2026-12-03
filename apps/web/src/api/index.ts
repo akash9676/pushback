@@ -5,6 +5,12 @@ import { keys, queryClient } from './query';
 
 export { keys, queryClient };
 export const IS_DEMO = import.meta.env.MODE === 'demo';
+/**
+ * The demo build is the public marketing site. The app itself only runs inside the live preview on
+ * that page (an iframe at `?embed`), signed in to a made-up demo account kept in this browser.
+ */
+export const IS_EMBED = IS_DEMO && new URLSearchParams(window.location.search).has('embed');
+export const IS_MARKETING = IS_DEMO && !IS_EMBED;
 /** Pushback Cloud: the hosted service on Convex (see apps/cloud). */
 export const IS_CLOUD = import.meta.env.MODE === 'cloud';
 export const api: Api = createApi();
