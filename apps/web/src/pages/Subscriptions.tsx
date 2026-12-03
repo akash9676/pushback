@@ -7,6 +7,7 @@ import { Badge, Button, Card, Empty, Input, Monogram, Skeleton, Tabs } from '../
 import { Page } from '../components/Shell';
 import { subtitle } from '../components/ItemSheet';
 import { AddSubscriptionDialog } from '../components/AddSubscription';
+import { Select } from '../components/Select';
 import { money, shortDate } from '../lib/format';
 import { cn } from '../lib/cn';
 
@@ -118,11 +119,7 @@ export function Subscriptions() {
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="pl-9" aria-label="Search subscriptions" />
           </div>
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort" className="h-10 rounded-[10px] bg-surface px-2.5 text-sm shadow-card outline-none hairline">
-            <option value="cost">Highest cost</option>
-            <option value="next">Next charge</option>
-            <option value="name">Name</option>
-          </select>
+          <Select label="Sort" value={sort} onChange={setSort} className="w-[150px] shrink-0" options={[{ value: 'cost', label: 'Highest cost' }, { value: 'next', label: 'Next charge' }, { value: 'name', label: 'Name' }]} />
         </div>
       </div>
 

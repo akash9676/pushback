@@ -1,10 +1,12 @@
 // Add a subscription by hand: for anyone who'd rather not link a bank, or whose bank Plaid and
 // SimpleFIN don't cover. It then behaves like any detected one: renewals, cancel guide, letters.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api, keys, useAct } from '../api';
 import type { ManualSubscription } from '../api/types';
 import { todayISO } from '../lib/format';
 import { Button, Dialog, Field, Input, useToast } from './ui';
+import { ServicePicker } from './ServicePicker';
+import { Select } from './Select';
 
 const CADENCES: { id: ManualSubscription['cadence']; label: string }[] = [
   { id: 'monthly', label: 'Every month' },
@@ -13,13 +15,6 @@ const CADENCES: { id: ManualSubscription['cadence']; label: string }[] = [
   { id: 'semiannual', label: 'Every 6 months' },
   { id: 'weekly', label: 'Every week' },
   { id: 'biweekly', label: 'Every 2 weeks' },
-];
-
-// Suggestions only. Anything can be typed; known names also bring a cancel guide.
-const POPULAR = [
-  'Netflix', 'Spotify', 'Claude', 'ChatGPT', 'YouTube Premium', 'Disney+', 'Amazon Prime', 'Apple One', 'iCloud+', 'Apple TV+',
-  'Google One', 'Microsoft 365', 'Adobe Creative Cloud', 'Cursor', 'GitHub Copilot', 'Notion', 'Duolingo', 'Audible',
-  'Xbox Game Pass', 'PlayStation Plus', 'Dropbox', 'DAZN', 'Paramount+', 'Crunchyroll', 'NordVPN', '1Password',
 ];
 
 /** One month from today: a sensible default for "next renewal". */
@@ -36,6 +31,7 @@ export function AddSubscriptionDialog({ open, onClose }: { open: boolean; onClos
   const [cadence, setCadence] = useState<ManualSubscription['cadence']>('monthly');
   const [nextOn, setNextOn] = useState(nextMonth);
   const [another, setAnother] = useState(false);
+  const priceRef = useRef<HTMLInputElement>(null);
   const add = useAct((s: Omit<ManualSubscription, 'id'>) => api.addManual(s), [keys.insights]);
   const price = Number(amount);
   const valid = name.trim() && amount !== '' && price >= 0 && nextOn;
@@ -56,19 +52,13 @@ export function AddSubscriptionDialog({ open, onClose }: { open: boolean; onClos
           onError: (err) => toast({ tone: 'error', text: (err as Error).message }),
         });
       }}>
-        <Field label="Service">{(id) => (
-          <>
-            <Input id={id} required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Netflix" list="pb-popular" autoComplete="off" autoFocus />
-            <datalist id="pb-popular">{POPULAR.map((p) => <option key={p} value={p} />)}</datalist>
-          </>
+        <Field label="Service" hint="Known services come with a cancel guide. Anything else works too.">{(id) => (
+          <ServicePicker id={id} value={name} onChange={setName} onPicked={() => priceRef.current?.focus()} />
         )}</Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Price">{(id) => <Input id={id} type="number" required min="0" max="100000" step="0.01" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="9.99" />}</Field>
+          <Field label="Price">{(id) => <Input ref={priceRef} id={id} type="number" required min="0" max="100000" step="0.01" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="9.99" />}</Field>
           <Field label="How often">{(id) => (
-            <select id={id} value={cadence} onChange={(e) => setCadence(e.target.value as ManualSubscription['cadence'])}
-              className="h-10 w-full rounded-[10px] bg-surface px-2.5 text-sm text-ink shadow-card outline-none hairline">
-              {CADENCES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-            </select>
+            <Select id={id} value={cadence} onChange={setCadence} options={CADENCES.map((c) => ({ value: c.id, label: c.label }))} />
           )}</Field>
         </div>
         <Field label="Next renewal" hint="Check your account’s billing page or the last receipt email.">{(id) => (

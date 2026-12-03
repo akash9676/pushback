@@ -8,6 +8,7 @@ import type { Item } from '../api/types';
 import { money, shortDate, longDate, todayISO, ordinal } from '../lib/format';
 import { cn } from '../lib/cn';
 import { Badge, Button, Input, Monogram, Sheet, Tabs, useToast, ease } from './ui';
+import { Select } from './Select';
 
 export function ItemSheetHost() {
   const [params, setParams] = useSearchParams();
@@ -159,9 +160,7 @@ function CancelFlow({ item }: { item: Item }) {
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <label className="space-y-1 text-[12px] text-muted">Cancelled on<Input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} /></label>
           <label className="space-y-1 text-[12px] text-muted">How
-            <select value={method} onChange={(e) => setMethod(e.target.value)} className="h-10 w-full rounded-[10px] bg-surface px-2.5 text-sm text-ink shadow-card outline-none hairline">
-              {METHODS.map((x) => <option key={x}>{x}</option>)}
-            </select>
+            <Select label="How you cancelled" value={method} onChange={setMethod} options={METHODS.map((x) => ({ value: x, label: x }))} className="text-ink" />
           </label>
           <label className="space-y-1 text-[12px] text-muted">Confirmation # <Input value={confirmation} onChange={(e) => setConfirmation(e.target.value)} placeholder="Optional" /></label>
         </div>

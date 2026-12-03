@@ -8,6 +8,7 @@ import { Badge, Button, Card, Dialog, Field, Input, Skeleton, useToast } from '.
 import { Page, ThemeToggle } from '../components/Shell';
 import { ago } from '../lib/format';
 import { PlanPanel } from '../components/Plan';
+import { Select } from '../components/Select';
 
 function Section({ title, desc, children }: { title: string; desc?: ReactNode; children: ReactNode }) {
   return (
@@ -121,9 +122,7 @@ export function Settings() {
             <div className="grid grid-cols-2 gap-3">
               <Field label="Card’s last 4 digits">{(id) => <Input id={id} value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" placeholder="4242" className="num" />}</Field>
               <Field label="Card type">{(id) => (
-                <select id={id} value={cardType} onChange={(e) => setCardType(e.target.value as 'credit' | 'debit')} className="h-10 w-full rounded-[10px] bg-surface px-2.5 text-sm shadow-card outline-none hairline">
-                  <option value="credit">Credit card</option><option value="debit">Debit card</option>
-                </select>
+                <Select id={id} value={cardType} onChange={setCardType} options={[{ value: 'credit', label: 'Credit card' }, { value: 'debit', label: 'Debit card' }]} />
               )}</Field>
             </div>
             <p className="text-[12px] text-muted">Credit cards give you dispute rights under the Fair Credit Billing Act. Debit cards use Regulation E stop-payment and error rules. Letters change accordingly.</p>

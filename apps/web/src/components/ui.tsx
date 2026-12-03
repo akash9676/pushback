@@ -189,7 +189,8 @@ function useLockScroll(open: boolean) {
 function useEscape(open: boolean, onClose: () => void) {
   useEffect(() => {
     if (!open) return;
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    // A control that handles Escape itself (e.g. closing a dropdown) marks it handled.
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, [open, onClose]);
@@ -253,7 +254,8 @@ export function Dialog({ open, onClose, title, children, wide }: { open: boolean
               <h2 className="text-[17px] font-semibold tracking-tight">{title}</h2>
               <button onClick={onClose} aria-label="Close" className="grid size-8 place-items-center rounded-full text-muted hover:bg-sunken hover:text-ink"><X className="size-4" /></button>
             </div>
-            <div className="max-h-[80dvh] overflow-y-auto px-5 pb-5 pt-2 safe-bottom">{children}</div>
+            {/* Bottom padding that also clears the iPhone home indicator ("safe-bottom" alone would reset it to 0). */}
+            <div className="max-h-[80dvh] overflow-y-auto px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2">{children}</div>
           </m.div>
         </div>
       )}
