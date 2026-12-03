@@ -161,7 +161,7 @@ function LinkDialog({ open, onClose, onManual }: { open: boolean; onClose: () =>
       go: () => setStep('simplefin'),
     },
     {
-      id: 'upload', icon: FileUp, title: 'Upload a statement', sub: 'Any bank, any country, any currency. A CSV or OFX export from online banking, or text copied out of a PDF statement.',
+      id: 'upload', icon: FileUp, title: 'Upload a statement', sub: 'Any bank, any country, any currency. The monthly PDF statement (password-locked ones too), or a CSV or OFX export.',
       badge: live ? null : 'Works everywhere', disabled: p?.upload === false, why: 'Turned off on this server',
       go: () => setStep('upload'),
     },

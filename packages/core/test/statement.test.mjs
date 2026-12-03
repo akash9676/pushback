@@ -129,3 +129,59 @@ test('merging overlapping exports drops exact duplicates only', () => {
   const b = [{ day: 1, date: '1970-01-02', desc: 'netflix', amount: 9.99 }, { day: 2, date: '1970-01-03', desc: 'NETFLIX', amount: 9.99 }];
   assert.equal(mergeTransactions([a, b]).length, 2);
 });
+
+test('Indian statement text: lakh grouping, Rs./₹, debit and balance columns', () => {
+  // Lines as pdf.js rebuilds them from an HDFC-style e-statement: date, narration, ref, value date, withdrawal, balance.
+  const text = `HDFC BANK Ltd.   Statement of account
+Statement From : 01/09/2026   To : 30/11/2026
+Date   Narration   Chq./Ref.No.   Value Dt   Withdrawal Amt.   Deposit Amt.   Closing Balance
+02/09/26   NETFLIX ENTERTAINMENT SERVICES   0000412345   02/09/26   649.00   1,24,351.00
+05/09/26   SALARY ACME TECH PVT LTD   0000412346   05/09/26   1,50,000.00   2,74,351.00
+02/10/26   NETFLIX ENTERTAINMENT SERVICES   0000412399   02/10/26   649.00   2,73,702.00
+03/10/26   JIO PREPAID RECHARGE   0000412400   03/10/26   ₹299.00   2,73,403.00
+02/11/26   NETFLIX ENTERTAINMENT SERVICES   0000412455   02/11/26   Rs. 649.00   2,72,754.00`;
+  const r = parseStatement(text, 'Acct_Statement_XX1234.pdf');
+  assert.equal(r.transactions.length, 5);
+  const nf = r.transactions.filter((t) => /NETFLIX/.test(t.desc));
+  assert.deepEqual(nf.map((t) => t.date), ['2026-09-02', '2026-10-02', '2026-11-02']);
+  assert.ok(nf.every((t) => t.amount === 649));
+  const sal = r.transactions.find((t) => /SALARY/.test(t.desc));
+  assert.equal(Math.abs(sal.amount), 150000);
+  assert.match(nf[0].desc, /^NETFLIX ENTERTAINMENT/);
+  assert.equal(r.currency, 'INR');
+  assert.equal(parseAmount('1,00,000.00'), 100000);
+  assert.equal(parseAmount('Rs. 12,34,567.89'), 1234567.89);
+});
+
+test('running balance decides which way money went (withdrawal/deposit columns flattened to text)', () => {
+  const oldestFirst = `01/09/26   NETFLIX   0000412345   01/09/26   649.00   1,24,351.00
+05/09/26   ACME TECH PVT LTD   0000412346   05/09/26   1,50,000.00   2,74,351.00
+07/09/26   SPOTIFY INDIA   0000412347   07/09/26   119.00   2,74,232.00
+01/10/26   NETFLIX   0000412399   01/10/26   649.00   2,73,583.00`;
+  const a = parseTextStatement(oldestFirst).transactions;
+  assert.deepEqual(a.map((t) => [t.desc, t.amount]), [['NETFLIX', 649], ['ACME TECH PVT LTD', -150000], ['SPOTIFY INDIA', 119], ['NETFLIX', 649]]);
+
+  const newestFirst = oldestFirst.split('\n').reverse().join('\n');
+  const b = parseTextStatement(newestFirst).transactions;
+  assert.equal(b.find((t) => /ACME/.test(t.desc)).amount, -150000);
+  assert.ok(b.filter((t) => /NETFLIX|SPOTIFY/.test(t.desc)).every((t) => t.amount > 0));
+
+  // A card statement: the balance is what you owe, so charges raise it and the payment lowers it.
+  const card = `Nov 02  NETFLIX.COM  17.99  517.99
+Nov 05  SPOTIFY  11.99  529.98
+Nov 09  AMAZON MKTP  40.00  569.98
+Nov 12  ONLINE PAYMENT  500.00  69.98
+Nov 15  HULU  9.99  79.97
+Closing date 11/30/2026`;
+  const c = parseTextStatement(card).transactions;
+  assert.equal(c.find((t) => /NETFLIX/.test(t.desc)).amount, 17.99);
+  assert.equal(c.find((t) => /HULU/.test(t.desc)).amount, 9.99);
+  assert.equal(c.find((t) => /PAYMENT/.test(t.desc)).amount, -500);
+});
+
+test('payment-rail prefixes from India and Europe are not part of the merchant', async () => {
+  const { cleanDescriptor } = await import('../src/merchants.js');
+  const names = ['UPI-JIO PREPAID RECHARGE', 'UPI/412345678901/NETFLIX/netflix@icici', 'ACH D- BSE LTD-ZERODHA', 'BIL/ONL/000123/AIRTEL', 'SEPA-LASTSCHRIFT NETFLIX INTERNATIONAL B.V.', 'KARTENZAHLUNG SPOTIFY AB']
+    .map((d) => cleanDescriptor(d).text);
+  assert.deepEqual(names.map((n) => n.split(' ')[0]), ['JIO', 'NETFLIX', 'BSE', 'AIRTEL', 'NETFLIX', 'SPOTIFY']);
+});

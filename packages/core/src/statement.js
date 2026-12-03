@@ -141,6 +141,9 @@ export function guessCurrency(text) {
   const n = {};
   for (const [re, cur] of SYMBOL_CUR) { const k = (s.match(re) || []).length; if (k) n[cur] = (n[cur] || 0) + k; }
   for (const m of s.matchAll(CODES)) n[m[1]] = (n[m[1]] || 0) + 1;
+  // Lakh grouping (1,23,456.00) is only written in India; Indian statements often show no symbol at all.
+  const lakh = (s.match(/\b\d{1,2}(?:,\d{2})+,\d{3}\.\d{2}\b/g) || []).length;
+  if (lakh) n.INR = (n.INR || 0) + lakh;
   const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
   return best ? best[0] : null;
 }
@@ -180,7 +183,7 @@ function inferColumns(rows) {
   return { row: -1, date: date.j, desc: desc.j, amount: amount.j, debit: -1, credit: -1, type: -1, currency: -1 };
 }
 
-const INCOME_HINT = /PAYMENT,? THANK|THANK YOU|AUTOPAY PAYMENT|DEPOSIT|PAYROLL|DIRECT DEP|REFUND|INTEREST PAID|TRANSFER FROM|CREDIT\b|CASHBACK|CASH BACK|REWARD/i;
+const INCOME_HINT = /PAYMENT,? THANK|THANK YOU|AUTOPAY PAYMENT|DEPOSIT|PAYROLL|DIRECT DEP|REFUND|INTEREST PAID|TRANSFER FROM|CREDIT\b|CASHBACK|CASH BACK|REWARD|SALARY/i;
 
 /**
  * Many banks show charges as negative, many card issuers show them as positive.
@@ -263,7 +266,8 @@ export function parseCSVStatement(text) {
 // ---- Pasted text / PDF text ----------------------------------------------------------
 
 const DATE_AT_START = /^\s*((?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2})|(?:\d{1,2}[-/.]\d{1,2}(?:[-/.]\d{2,4})?)|(?:[A-Za-z]{3,9}\.? \d{1,2}(?:st|nd|rd|th)?,? ?(?:\d{4})?)|(?:\d{1,2}[ -][A-Za-z]{3,9}\.?(?:[ -]\d{2,4})?))\b/;
-const MONEY = /(?:\(\s*)?[-−–+]?\s?[$€£]?\s?\d{1,3}(?:[,']\d{3})*(?:[.,]\d{2})(?:\s?\))?(?:\s?(?:CR|DR))?-?|(?:\(\s*)?[-−–+]?\s?[$€£]?\s?\d+[.,]\d{2}(?:\s?\))?(?:\s?(?:CR|DR))?-?/g;
+// Amounts: 1,234.56 / 1.234,56 / 1'234.56 / Indian lakh grouping 1,00,000.00, with an optional symbol.
+const MONEY = /(?:\(\s*)?[-−–+]?\s?(?:[$€£₹]|Rs\.?|INR)?\s?(?:\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:[,'.]\d{3})*)(?:[.,]\d{2})(?:\s?\))?(?:\s?(?:CR|DR))?-?|(?:\(\s*)?[-−–+]?\s?[$€£]?\s?\d+[.,]\d{2}(?:\s?\))?(?:\s?(?:CR|DR))?-?/g;
 
 /** Find a statement year/closing month in free text, e.g. "Closing Date 03/14/2026" or "Statement period: Jan 1 - Jan 31, 2026". */
 export function findYearHint(text) {
@@ -278,6 +282,39 @@ export function findYearHint(text) {
     return { y, m: 12 };
   }
   return null;
+}
+
+/**
+ * Statements with separate Withdrawal / Deposit columns lose the difference once they're text, but each
+ * line also ends in the running balance: the way it moved says which way the money went. Works for
+ * oldest-first and newest-first statements. Returns false when the balances don't add up.
+ */
+function signsFromBalance(raw) {
+  const near = (d, amt) => Math.abs(Math.abs(d) - Math.abs(amt)) < 0.005;
+  let fwd = 0, back = 0, pairs = 0;
+  for (let i = 1; i < raw.length; i++) {
+    const a = raw[i - 1], b = raw[i];
+    if (a.bal === null || b.bal === null) continue;
+    pairs++;
+    if (near(b.bal - a.bal, b.amount)) fwd++;
+    if (near(a.bal - b.bal, a.amount)) back++;
+  }
+  if (pairs < 2 || Math.max(fwd, back) < pairs * 0.6) return false;
+  const forward = fwd >= back;
+  // null = can't tell (the first line has nothing to compare with), true = the balance went down.
+  const down = raw.map((r, i) => {
+    const other = forward ? raw[i - 1] : raw[i + 1];
+    return other && r.bal !== null && other.bal !== null && near(r.bal - other.bal, r.amount) ? r.bal < other.bal : null;
+  });
+  // On a bank account most lines take money out. If most lines push the balance up, it's a card
+  // statement (the balance is what you owe), so up means spent.
+  const ups = down.filter((d) => d === false).length, downs = down.filter((d) => d === true).length;
+  const card = ups > downs;
+  raw.forEach((r, i) => {
+    const out = down[i] === null ? !INCOME_HINT.test(r.desc) : card ? !down[i] : down[i];
+    r.amount = out ? Math.abs(r.amount) : -Math.abs(r.amount);
+  });
+  return true;
 }
 
 export function parseTextStatement(text, { yearHint } = {}) {
@@ -298,14 +335,20 @@ export function parseTextStatement(text, { yearHint } = {}) {
     const pick = monies.length >= 2 ? monies[monies.length - 2] : monies[monies.length - 1];
     const amount = parseAmount(pick[0].replace(/\s/g, ''));
     if (amount === null) continue;
-    const desc = rest.slice(0, pick.index).replace(/\s{2,}/g, ' ').trim();
+    const bal = monies.length >= 2 ? parseAmount(monies[monies.length - 1][0].replace(/\s/g, '')) : null;
+    let desc = rest.slice(0, pick.index).replace(/\s{2,}/g, ' ').trim();
+    // Drop a trailing reference number and value date ("… 0000412345 02/09/26").
+    const bare = desc.replace(/(?:\s+(?:\d{6,}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}))+$/, '');
+    if (bare.length >= 2) desc = bare;
     if (!desc || desc.length < 2) continue;
-    raw.push({ dateStr: dm[1], desc, amount, explicit: false });
+    raw.push({ dateStr: dm[1], desc, amount, bal, explicit: false });
   }
   if (!raw.length) return { transactions: [], warnings: ['No transaction lines found. Each line needs a date, a description and an amount.'], format: 'text' };
   const order = detectDateOrder(raw.map((r) => r.dateStr), orderFor(text));
-  const sign = decideSign(raw);
-  for (const r of raw) r.amount *= sign;
+  if (!signsFromBalance(raw)) {
+    const sign = decideSign(raw);
+    for (const r of raw) r.amount *= sign;
+  }
   return { transactions: finalize(raw, order, warnings, hint), warnings, format: 'text' };
 }
 

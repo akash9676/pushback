@@ -59,7 +59,7 @@ export const SIMPLEFIN_COUNTRIES = new Set(['US', 'CA']);
 
 /** Why a country has no live bank feed, in one sentence. */
 export const NO_FEED: Record<string, string> = {
-  IN: 'India’s bank-data network (Account Aggregator) only admits licensed companies, so no independent app can read Indian banks directly yet.',
+  IN: 'India’s bank-data network (Account Aggregator) only admits licensed companies, so no independent app can read Indian banks directly yet. Your bank’s monthly e-statement PDF works, password and all.',
   AU: 'Australia’s Consumer Data Right only lets accredited companies read bank data.',
   CH: 'Swiss banks don’t offer an open-banking connection to independent apps yet.',
 };

@@ -298,6 +298,12 @@ export const FEE_TYPES = [
 // ---- Descriptor cleaning ---------------------------------------------------------------
 
 const PREFIXES = [
+  // Payment rails outside the US: India (UPI-JIO…, NEFT CR-…, ACH D- …, BIL/ONL/…) and Europe
+  // (SEPA-LASTSCHRIFT, KARTENZAHLUNG, PRLV SEPA, ADEUDO, ADDEBITO SDD). Before the US ones, so
+  // "ACH D-" isn't read as "ACH" + "D-".
+  /^(UPI|NEFT|IMPS|RTGS|NACH|ECS|ACH [DC]|BIL|ONL|INB|MMT)(?: ?(?:CR|DR))?\s*[-/:]\s*/,
+  /^\d{9,}\s*[-/:]\s*/,
+  /^(SEPA[- ]?LASTSCHRIFT|SEPA[- ]?BASISLASTSCHRIFT|LASTSCHRIFT|KARTENZAHLUNG|KARTENZAHLUNG\/-ABRECHNUNG|FOLGELASTSCHRIFT|ERSTLASTSCHRIFT|PRLV SEPA|PRELEVEMENT|CARTE [0-9X*]{4,}|ADEUDO RECIBO|ADEUDO|RECIBO|ADDEBITO SDD|ADDEBITO DIRETTO|INCASSO|SDD)\s+/,
   /^(POS|DEBIT|DBT|CHECKCARD|CHECK CARD|CHKCARD|PURCHASE|PURCH|RECURRING|RECUR|ACH|ONLINE|WEB|VISA|MC|MASTERCARD|PREAUTHORIZED|PRE-AUTH|PREAUTH|POINT OF SALE|CARD|SALE|DEBIT CARD|POS DEBIT|POS PURCHASE|EXTERNAL WITHDRAWAL|ACH DEBIT|ACH WITHDRAWAL|ELECTRONIC|DDA|BILL PAYMENT|AUTOMATIC PAYMENT|AUTO PAY|AUTOPAY|PMT|PAYMENT TO|TST\*|SQ \*|SP \*|PY \*|DD \*|IN \*|PP\*|SQU\*)\s*/,
   /^PURCHASE AUTHORIZED ON \d{1,2}\/\d{1,2}\s*/,
   /^(RECURRING PAYMENT )?(AUTHORIZED|AUTH) ON( \d{1,2}\/\d{1,2})?\s*/,
@@ -324,6 +330,7 @@ export function cleanDescriptor(desc) {
   s = s
     .replace(/\b\d{3}[-. ]?\d{3}[-. ]?\d{4}\b/g, ' ')        // phone numbers
     .replace(/\bWWW\./g, '')
+    .replace(/[^\s/]+@[A-Z][A-Z.]*/g, ' ')                      // UPI handles like netflix@icici
     .replace(/\*[A-Z0-9]{5,}\b/g, ' ')                        // *2K4LM93 reference codes
     .replace(/#\s?\d+/g, ' ')                                 // store numbers
     .replace(/\b[A-Z]*\d[A-Z\d]{5,}\b/g, ' ')                 // long alphanumeric ids
