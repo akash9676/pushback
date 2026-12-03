@@ -1,0 +1,135 @@
+// Everything the dashboard shows, built from raw bank transactions plus what the person decided.
+// Shared by the server and by the in-browser demo so both behave identically.
+import { analyze, chargesAfterCancel } from './detect.js';
+import { toDay, dayToISO } from './statement.js';
+import { cancelSearchUrl } from './merchants.js';
+
+const round2 = (n) => Math.round(n * 100) / 100;
+const isoToDay = (iso) => { const [y, m, d] = iso.split('-').map(Number); return toDay(y, m, d); };
+
+function publicMerchant(m) {
+  if (!m) return null;
+  return { id: m.id, name: m.name, cat: m.cat, url: m.url || null, diff: m.diff || null, steps: m.steps || [], note: m.note || null, usage: !!m.usage, searchUrl: cancelSearchUrl(m.name) };
+}
+
+/**
+ * Did the cancellation actually stick? We know from the bank feed:
+ * - charged-after-cancel: a charge landed after the cancel date (dispute it)
+ * - confirmed: the next expected charge date passed with no charge
+ * - watching: waiting for the next expected date
+ */
+export function verifyCancellation(item, cancelDay, dataEnd) {
+  const after = chargesAfterCancel(item, cancelDay);
+  if (after.length) return { state: 'charged-after-cancel', charges: after.map((c) => ({ date: c.date, amount: round2(c.amount) })), amount: round2(after.reduce((n, c) => n + c.amount, 0)) };
+  if (!item.cadence || item.cadence.id === 'usage') return { state: dataEnd > cancelDay + 45 ? 'confirmed' : 'watching', expectedBy: dayToISO(cancelDay + 45) };
+  let expected = item.lastDay + Math.round(item.cadence.days);
+  while (expected <= cancelDay) expected += Math.round(item.cadence.days);
+  const settle = expected + Math.max(3, Math.round(item.cadence.tol || 5));
+  return dataEnd >= settle ? { state: 'confirmed', since: dayToISO(expected) } : { state: 'watching', expectedBy: dayToISO(settle) };
+}
+
+/**
+ * @param {{ transactions: {date:string, desc:string, amount:number, account?:string, pending?:boolean}[],
+ *   actions?: {itemKey:string, decision?:'keep'|'cancel'|null, cancelledOn?:string|null, method?:string|null,
+ *   confirmation?:string|null, notes?:string|null, label?:string|null, dismissed?:boolean}[],
+ *   trials?: {id:string, name:string, endsOn:string, price?:number|null}[], today?: number, lastSyncedAt?: string|null }} input
+ */
+export function buildInsights({ transactions, actions = [], trials = [], today = Math.floor(Date.now() / 86400000), lastSyncedAt = null }) {
+  const txs = transactions
+    .filter((t) => !t.pending && t.date && Number.isFinite(t.amount))
+    .map((t) => ({ day: isoToDay(t.date), date: t.date, desc: t.desc, amount: t.amount, account: t.account || undefined }));
+  const a = analyze(txs, { today });
+  const dataEnd = txs.length ? Math.max(...txs.map((t) => t.day)) : today;
+  const byKey = new Map(actions.map((x) => [x.itemKey, x]));
+
+  const decorate = (it) => {
+    const act = byKey.get(it.id) || null;
+    const verification = act && act.decision === 'cancel' && act.cancelledOn ? verifyCancellation(it, isoToDay(act.cancelledOn), dataEnd) : null;
+    return {
+      ...it,
+      merchant: publicMerchant(it.merchant),
+      biller: it.biller ? { id: it.biller.id, name: it.biller.name } : null,
+      charges: (it.charges || []).map((c) => ({ date: c.date, amount: round2(c.amount), desc: c.desc, account: c.account || null })),
+      action: act,
+      verification,
+      label: act && act.label ? act.label : null,
+      dismissed: !!(act && act.dismissed),
+    };
+  };
+
+  const subscriptions = a.subscriptions.map(decorate);
+  const bills = a.bills.map(decorate);
+  const seenOnce = a.seenOnce.map((o) => ({ ...o, merchant: publicMerchant(o.merchant), action: byKey.get(o.id) || null }));
+  const all = [...subscriptions, ...bills];
+
+  const cancelled = all.filter((i) => i.action && i.action.decision === 'cancel');
+  const saved = cancelled.filter((i) => i.verification && i.verification.state !== 'charged-after-cancel');
+  const savedPerYear = round2(saved.reduce((n, i) => n + (i.perYear || (i.cadence ? i.amount * i.cadence.perYear : 0)), 0));
+  const savedSoFar = round2(saved.reduce((n, i) => {
+    const days = Math.max(0, today - isoToDay(i.action.cancelledOn));
+    const perDay = (i.perYear || (i.cadence ? i.amount * i.cadence.perYear : 0)) / 365.25;
+    return n + days * perDay;
+  }, 0));
+
+  const live = subscriptions.filter((s) => s.status === 'active' && !(s.verification && s.verification.state === 'confirmed'));
+  const upcoming = [];
+  for (const it of [...live, ...bills.filter((b) => b.status === 'active')]) {
+    if (it.nextDay === null || it.nextDay === undefined) continue;
+    const inDays = it.nextDay - today;
+    if (inDays >= 0 && inDays <= 45) upcoming.push({ itemId: it.id, name: it.name, plan: it.plan ? it.plan.name : null, date: it.nextDate, inDays, amount: it.amount, kind: it.kind, cancelling: !!(it.action && it.action.decision === 'cancel') });
+  }
+  const trialList = trials.map((t) => ({ ...t, daysLeft: isoToDay(t.endsOn) - today })).sort((x, y) => x.daysLeft - y.daysLeft);
+  for (const t of trialList) if (t.daysLeft >= 0 && t.daysLeft <= 45) upcoming.push({ itemId: 'trial:' + t.id, name: t.name, plan: 'Free trial ends', date: t.endsOn, inDays: t.daysLeft, amount: t.price || 0, kind: 'trial', cancelling: false });
+  upcoming.sort((x, y) => x.inDays - y.inDays);
+
+  const attention = all.filter((i) => i.verification && i.verification.state === 'charged-after-cancel');
+  const dismissedAlerts = new Set(actions.filter((x) => x.itemKey.startsWith('alert:') && x.dismissed).map((x) => x.itemKey.slice(6)));
+  const alertKey = (al) => `${al.type}:${al.itemId || (al.itemIds || []).join(',')}`;
+  const alerts = a.alerts.map((al) => ({ ...al, key: alertKey(al) })).filter((al) => !dismissedAlerts.has(al.key));
+  for (const i of attention) {
+    alerts.unshift({
+      type: 'charged-after-cancel', key: 'cac:' + i.id, itemId: i.id, weight: 1e6,
+      title: `${i.name} charged you after you cancelled`,
+      body: `${i.verification.charges.length} charge${i.verification.charges.length > 1 ? 's' : ''} (${i.verification.charges.map((c) => c.date).join(', ')}) after you cancelled on ${i.action.cancelledOn}. Send the dispute letter: you have strong rights here.`,
+      money: i.verification.amount,
+    });
+  }
+
+  return {
+    generatedAt: dayToISO(today),
+    lastSyncedAt,
+    range: a.range,
+    counts: a.counts,
+    totals: {
+      ...a.totals,
+      saved: { perYear: savedPerYear, soFar: savedSoFar, count: saved.length },
+      cancelling: cancelled.filter((i) => i.verification && i.verification.state === 'watching').length,
+    },
+    subscriptions,
+    bills,
+    seenOnce,
+    services: a.services,
+    fees: a.fees,
+    feeTotal: a.feeTotal,
+    alerts,
+    upcoming,
+    trials: trialList,
+    warnings: a.warnings,
+  };
+}
+
+/** Calendar events for the private ICS feed: renewals, trial ends, and cancellation checks. */
+export function calendarEvents(insights) {
+  const ev = [];
+  for (const u of insights.upcoming) {
+    const day = isoToDay(u.date);
+    ev.push({
+      uid: `${u.itemId}-${u.date}@pushback`,
+      day,
+      title: u.kind === 'trial' ? `Trial ends: ${u.name}` : `${u.name}${u.plan ? ' ' + u.plan : ''} renews ($${u.amount.toFixed(2)})`,
+      description: u.kind === 'trial' ? 'Cancel before today if you do not want to be charged.' : u.cancelling ? 'You cancelled this. Check that no charge arrives.' : 'Expected charge. Keep it or cancel before it renews.',
+      alarmDaysBefore: u.kind === 'trial' || u.amount >= 50 ? 3 : 1,
+    });
+  }
+  return ev;
+}

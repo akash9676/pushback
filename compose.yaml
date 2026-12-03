@@ -1,0 +1,38 @@
+# docker compose up -d  →  http://localhost:8080
+# Settings come from .env (copy .env.example). Everything stays on this machine.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pushback
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pushback}
+      POSTGRES_DB: pushback
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pushback"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://pushback:${POSTGRES_PASSWORD:-pushback}@db:5432/pushback
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - appdata:/data
+
+volumes:
+  pgdata:
+  appdata:
