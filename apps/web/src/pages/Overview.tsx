@@ -33,7 +33,7 @@ function Stat({ label, value, sub, tone }: { label: string; value: number; sub?:
 function CategoryBar({ data }: { data: Insights }) {
   const cats = useMemo(() => {
     const m = new Map<string, number>();
-    for (const s of [...data.subscriptions, ...data.bills.filter((b) => b.usage)]) if (s.status === 'active' && !s.dismissed) m.set(s.categoryLabel, (m.get(s.categoryLabel) || 0) + (s.perYear || 0));
+    for (const s of [...data.subscriptions, ...data.bills.filter((b) => b.usage)]) if (s.status === 'active' && !s.dismissed) m.set(s.categoryLabel, (m.get(s.categoryLabel) || 0) + (s.inDisplay?.perYear ?? s.perYear ?? 0));
     const list = [...m].sort((a, b) => b[1] - a[1]);
     const top = list.slice(0, 5);
     const rest = list.slice(5).reduce((n, [, v]) => n + v, 0);
@@ -142,7 +142,7 @@ export function Overview() {
       <Page title={greeting(me?.name)} subtitle="Let’s find out what you’re paying for.">
         <Card>
           <Empty icon={<Landmark className="size-5" />} title="Two ways to start"
-            body="Link a bank and Pushback reads up to two years of transactions to find every recurring charge. It can’t move money. Or add your subscriptions yourself, no bank needed."
+            body="Link a bank or upload a statement, from any country and in any currency, and Pushback finds every recurring charge. It can’t move money. Or add your subscriptions yourself, no bank needed."
             action={<div className="flex flex-wrap justify-center gap-2">
               <Link to="/accounts"><Button variant="primary">Link an account<ArrowRight className="size-4" /></Button></Link>
               <Button icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>Add them yourself</Button>
@@ -179,13 +179,18 @@ export function Overview() {
                 <p className="text-[13px] text-muted">Subscriptions each month</p>
                 <CountUp value={t.perMonth} format={(n) => money(n)} className="mt-2 block text-[40px] font-semibold leading-none tracking-[-0.03em] sm:text-[44px]" />
                 <p className="mt-3 text-[13px] text-muted"><span className="num text-ink-2">{money(t.perYear, { cents: false })}</span> a year · {t.activeCount} active</p>
+                {data.currencies && data.currencies.length > 1 && (
+                  <p className="mt-1.5 text-[12px] text-faint" title={data.currencies.join(', ')}>
+                    {data.currencies.length} currencies, shown in {data.currency} at {data.rates?.approximate || !data.rates?.date ? 'approximate rates' : `ECB rates of ${shortDate(data.rates.date)}`}
+                  </p>
+                )}
               </div>
               {/* Bills and bank fees come only from bank data, so without a bank there are just two tiles. */}
               <div className={conns.length
                 ? 'grid grid-cols-2 divide-line sm:grid-cols-4 sm:divide-x [&>*:nth-child(-n+2)]:border-b [&>*:nth-child(-n+2)]:border-line sm:[&>*]:border-b-0'
                 : 'grid grid-cols-2 divide-x divide-line'}>
                 <Stat label="Saved" value={t.saved.perYear} sub={t.saved.count ? `per year · ${money(t.saved.soFar, { cents: false })} so far` : 'Cancel something to start'} tone={t.saved.perYear ? 'pos' : undefined} />
-                <Stat label="AI tools" value={t.ai.perMonth} sub={t.ai.seats ? `${t.ai.seats} plans · per month` : 'per month'} />
+                <Stat label="AI tools" value={t.ai.perMonth} sub={t.ai.seats ? `${t.ai.seats} plan${t.ai.seats === 1 ? '' : 's'} · per month` : 'per month'} />
                 {conns.length > 0 && <>
                   <Stat label="Bills" value={t.billsPerYear / 12} sub="utilities, phone, insurance" />
                   <Stat label="Bank fees" value={data.feeTotal} sub={`over ${data.range.months} months`} tone={data.feeTotal ? 'neg' : undefined} />
@@ -229,7 +234,7 @@ export function Overview() {
                           </div>
                           {u.kind === 'trial' ? (
                             <span role="button" tabIndex={0} aria-label="Remove trial" onClick={(e) => { e.stopPropagation(); removeTrial.mutate(u.itemId.slice(6)); }} className="grid size-7 place-items-center rounded-full text-faint hover:bg-surface hover:text-ink"><X className="size-3.5" /></span>
-                          ) : <span className="num text-sm">{money(u.amount)}</span>}
+                          ) : <span className="num text-sm">{money(u.amount, { currency: u.currency })}</span>}
                         </button>
                       </li>
                     ))}

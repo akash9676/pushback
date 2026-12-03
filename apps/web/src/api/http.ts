@@ -1,4 +1,4 @@
-import type { Api, Config, Connection, SessionInfo, ActivityEvent, SyncResult, User, Insights, ManualSubscription } from './types';
+import type { Api, Config, Connection, SessionInfo, ActivityEvent, SyncResult, User, Insights, ManualSubscription, UploadInput, UploadResult, Bank } from './types';
 import { ApiError } from './types';
 
 function csrf() {
@@ -35,7 +35,7 @@ export class HttpApi implements Api {
   async signIn(i: { email: string; password: string }) { await req('POST', '/api/auth/login', i); }
   signOut() { return req<{ redirect?: string | null }>('POST', '/api/auth/logout'); }
   workosUrl(intent: 'signin' | 'signup') { return `/api/auth/workos/start?intent=${intent}`; }
-  async updateProfile(patch: { name?: string; preferences?: User['preferences'] }) { return (await req<{ user: User }>('PATCH', '/api/me', patch)).user; }
+  async updateProfile(patch: { name?: string; currency?: string; preferences?: User['preferences'] }) { return (await req<{ user: User }>('PATCH', '/api/me', patch)).user; }
   async changePassword(current: string | undefined, next: string) { await req('POST', '/api/me/password', { current, next }); }
   async sessions() { return (await req<{ sessions: SessionInfo[] }>('GET', '/api/me/sessions')).sessions; }
   async revokeSession(id: string) { await req('DELETE', `/api/me/sessions/${encodeURIComponent(id)}`); }
@@ -47,6 +47,9 @@ export class HttpApi implements Api {
   plaidLinkToken(connectionId?: string) { return req<{ linkToken: string }>('POST', '/api/connections/plaid/link-token', { connectionId }); }
   plaidExchange(publicToken: string, institution: string) { return req<SyncResult>('POST', '/api/connections/plaid/exchange', { publicToken, institution }); }
   linkSimpleFin(setupToken: string) { return req<SyncResult>('POST', '/api/connections/simplefin', { setupToken }); }
+  uploadStatement(input: UploadInput) { return req<UploadResult>('POST', '/api/connections/upload', input); }
+  async banks(country: string) { return (await req<{ banks: Bank[] }>('GET', `/api/connections/enablebanking/banks?country=${encodeURIComponent(country)}`)).banks; }
+  startBankLink(input: { country: string; bank: string; maxConsentDays?: number; connectionId?: string }) { return req<{ url: string }>('POST', '/api/connections/enablebanking/start', input); }
   sync(id: string) { return req<SyncResult>('POST', `/api/connections/${id}/sync`); }
   async unlink(id: string) { await req('DELETE', `/api/connections/${id}`); }
 

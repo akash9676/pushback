@@ -29,11 +29,19 @@ cp .env.example .env        # optional: set PUBLIC_URL, WorkOS, Plaid
 docker compose up -d
 ```
 
-Open http://localhost:8080, create an account, and link **Demo Bank** to look around. For real accounts:
+Open http://localhost:8080, create an account, and link **Demo Bank** to look around. For real accounts, *Accounts → Link account* asks where the account is and shows what works there. Link as many banks, in as many countries, as you like:
 
-- **Plaid** (US/CA, 12,000+ institutions): create keys at dashboard.plaid.com and set `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV`. The sandbox is free; test with `user_good` / `pass_good`.
-- **SimpleFIN Bridge** (most private, about $15/year, paid by you to simplefin.org): no server setup. Paste a setup token in *Accounts → Link account*.
-- **No bank at all:** add subscriptions by hand (name, price, how often, next renewal) from *Subscriptions → Add*. They get the same renewal reminders, overlap alerts, cancel guides and letters. Useful outside Plaid's countries, or if you'd rather not link a bank.
+| Where | How | Setup |
+| --- | --- | --- |
+| **Europe** (EU/EEA + UK: Germany, France, Spain, Italy, the Nordics…, ~2,500 banks) | **Enable Banking** (PSD2 open banking). You log in on your bank's own site. | Free for your own accounts: create an application at [enablebanking.com](https://enablebanking.com/) (*restricted production*), link your accounts in its control panel, allow the redirect URL `PUBLIC_URL/api/connections/enablebanking/callback`, and set `ENABLE_BANKING_APP_ID` + `ENABLE_BANKING_PRIVATE_KEY` (or `ENABLE_BANKING_PRIVATE_KEY_FILE`). Consent lasts up to 180 days; Pushback asks you to reconnect after that. |
+| **US / Canada** | **Plaid** (12,000+ institutions) | Keys from dashboard.plaid.com: `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV`. The sandbox is free; test with `user_good` / `pass_good`. |
+| **US / Canada** | **SimpleFIN Bridge** (most private, about $15/year to simplefin.org) | None. Paste a setup token. |
+| **Anywhere** (India, Australia, Switzerland, Japan…) | **Upload a statement**: CSV / OFX / QFX from online banking, or text copied out of a PDF. | None. Currency is detected (€, ₹, £, a currency column, OFX `CURDEF`) and can be changed. Re-upload any time; overlapping rows are stored once. |
+| **No bank at all** | **Add subscriptions by hand**: name, price, currency, how often, next renewal. | None. |
+
+India has no open bank feed an independent app can use (its Account Aggregator network only admits licensed companies), so Indian accounts come in by statement upload.
+
+**Currencies.** Every account keeps its own currency, and each plan shows the price you're actually charged (₹649, €13.99, $20). The same service paid in two currencies is two plans. Totals, savings and alerts are converted into one display currency (*Settings → Currency*, or *Automatic* = what most charges are in) using the ECB's daily reference rates from [Frankfurter](https://frankfurter.dev) (free, no key, nothing about you is sent). Offline? Set `RATES_URL=` and built-in rates are used.
 
 ### Sign-in
 
@@ -60,7 +68,7 @@ Pushback follows the Obsidian model: the app is free, and you pay only if someon
 - Passwords: Argon2id (OWASP parameters). Login always runs one hash, so response time doesn't reveal which emails have accounts. Per-email lockout and per-IP rate limits apply.
 - Sessions: random 256-bit tokens. Only their SHA-256 is stored. Cookies are `HttpOnly`, `SameSite=Lax`, and `__Host-`/`Secure` behind HTTPS. Sessions are 30-day sliding, rotate on sign-in, and you can sign out other devices.
 - CSRF: double-submit token header plus an `Origin` check on every state change.
-- Bank credentials (Plaid access tokens, SimpleFIN access URLs) are encrypted with AES-256-GCM using `ENCRYPTION_KEY`. They are never returned by the API and never logged.
+- Bank credentials (Plaid access tokens, SimpleFIN access URLs, Enable Banking sessions) are encrypted with AES-256-GCM using `ENCRYPTION_KEY`. They are never returned by the API and never logged.
 - SimpleFIN setup tokens may only point at allowlisted HTTPS hosts (no SSRF).
 - Every query is scoped to the signed-in user, and tests check cross-account access.
 - Strict Content-Security-Policy (no inline scripts), HSTS, `frame-ancestors 'none'`, `no-referrer`.

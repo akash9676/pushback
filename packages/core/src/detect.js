@@ -3,6 +3,7 @@ import {
   matchMerchant, matchMerchantName, matchBiller, matchFee, matchPlan, isEveryday, isNonSpend, prettyName, groupKey, CATEGORIES,
 } from './merchants.js';
 import { dayToISO } from './statement.js';
+import { convert, formatMoney, niceAmount, normCurrency, pickCurrency } from './money.js';
 
 export const CADENCES = [
   { id: 'weekly', label: 'Weekly', short: '/wk', days: 7, tol: 2, perYear: 52 },
@@ -181,7 +182,7 @@ function nextOnOrAfter(lastDay, cadence, fromDay) {
   return n;
 }
 
-function buildItem({ key, name, merchant, biller, via, category, charges, cadence, shape, dups, dataEnd, today, confidence, kind }) {
+function buildItem({ key, name, merchant, biller, via, category, currency, charges, cadence, shape, dups, dataEnd, today, confidence, kind }) {
   const last = charges[charges.length - 1];
   const amount = last.amount;
   const gap = dataEnd - last.day;
@@ -209,6 +210,7 @@ function buildItem({ key, name, merchant, biller, via, category, charges, cadenc
     category,
     categoryLabel: CATEGORIES[category] || 'Other',
     kind,
+    currency,
     cadence: cadence ? { id: cadence.id, label: cadence.label, short: cadence.short, days: cadence.days, perYear: cadence.perYear } : null,
     charges,
     count: charges.length,
@@ -236,7 +238,7 @@ function buildItem({ key, name, merchant, biller, via, category, charges, cadenc
   };
 }
 
-function usageItem({ key, name, merchant, via, category, charges, dataEnd, today }) {
+function usageItem({ key, name, merchant, via, category, currency, charges, dataEnd, today }) {
   if (!charges.length) return null;
   const first = charges[0], last = charges[charges.length - 1];
   const span = Math.max(30.44, dataEnd - first.day + 1);
@@ -245,7 +247,7 @@ function usageItem({ key, name, merchant, via, category, charges, dataEnd, today
   const active = dataEnd - last.day <= 60;
   return {
     id: key, name, merchant: merchant || null, biller: null, via: via || null, category,
-    categoryLabel: CATEGORIES[category] || 'Other', kind: 'bill',
+    categoryLabel: CATEGORIES[category] || 'Other', kind: 'bill', currency,
     cadence: { id: 'usage', label: 'Usage-based', short: '/mo avg', days: 30.44, perYear: 12 },
     charges, count: charges.length, amount: perMonth, perYear: active ? round2(perMonth * 12) : null, total,
     firstDate: first.date, lastDate: last.date, lastDay: last.day, nextDay: null, nextDate: null,
@@ -256,18 +258,23 @@ function usageItem({ key, name, merchant, via, category, charges, dataEnd, today
 
 /**
  * Analyze transactions.
- * @param {Array} transactions from statement.js
- * @param {{today?: number}} opts today = day number (defaults to real today)
+ * @param {Array} transactions from statement.js, each optionally with a `currency` (ISO 4217)
+ * @param {{today?: number, currency?: string, rates?: Record<string, number>}} opts
+ *   today = day number (defaults to real today); currency = what totals are shown in ('auto' or
+ *   missing: the currency most charges are in); rates = units per 1 EUR (built-in rates if missing)
  */
 export function analyze(transactions, opts = {}) {
   const today = opts.today ?? Math.floor(Date.now() / 86400000);
-  const txs = [...transactions].sort((a, b) => a.day - b.day);
+  const fallbackCur = normCurrency(opts.currency) || 'USD';
+  const txs = [...transactions].sort((a, b) => a.day - b.day).map((t) => (t.currency ? t : { ...t, currency: fallbackCur }));
   const dataStart = txs.length ? txs[0].day : today;
   const dataEnd = txs.length ? txs[txs.length - 1].day : today;
   const spanDays = dataEnd - dataStart + 1;
 
   const fees = [];
   const groups = new Map();
+  const home = new Map();
+  const used = {};
   let spendCount = 0;
 
   for (const t of txs) {
@@ -279,8 +286,13 @@ export function analyze(transactions, opts = {}) {
     spendCount++;
     const biller = merchant ? null : matchBiller(t.desc);
     if (!merchant && !biller && isEveryday(t.desc)) continue;
-    const key = merchant ? 'm:' + merchant.id : biller ? 'b:' + biller.id : 'u:' + groupKey(text);
-    if (!groups.has(key)) groups.set(key, { key, merchant, biller, via, text, charges: [] });
+    used[t.currency] = (used[t.currency] || 0) + 1;
+    const baseKey = merchant ? 'm:' + merchant.id : biller ? 'b:' + biller.id : 'u:' + groupKey(text);
+    // One service paid in two currencies (a US and a German account) is two plans. The first currency
+    // seen keeps the plain id, so ids stay stable for everyone paying in one currency.
+    if (!home.has(baseKey)) home.set(baseKey, t.currency);
+    const key = home.get(baseKey) === t.currency ? baseKey : baseKey + '~' + t.currency.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { key, merchant, biller, via, text, currency: t.currency, charges: [] });
     const g = groups.get(key);
     if (via && !g.via) g.via = via;
     g.charges.push(t);
@@ -293,7 +305,7 @@ export function analyze(transactions, opts = {}) {
     const category = g.merchant ? g.merchant.cat : g.biller ? g.biller.cat : 'other';
     const known = !!g.merchant;
     const isBill = !!g.biller;
-    const base = { merchant: g.merchant, biller: g.biller, via: g.via, category, dataEnd, today };
+    const base = { merchant: g.merchant, biller: g.biller, via: g.via, category, currency: g.currency, dataEnd, today };
 
     const trySeries = (charges, keySuffix, labelSuffix) => {
       const { kept, dups } = splitDuplicates(charges);
@@ -351,7 +363,7 @@ export function analyze(transactions, opts = {}) {
         // App stores bill many plans under one name; the same store can also bill two seats of one price.
         const subLanes = g.merchant && g.merchant.multi ? (parallelStreams(cl) || [cl]) : [cl];
         subLanes.forEach((sl, si) => {
-          const suffix = clusters.length > 1 || (g.merchant && g.merchant.multi) ? ` · ${fmtPlain(sl[sl.length - 1].amount)}` : '';
+          const suffix = clusters.length > 1 || (g.merchant && g.merchant.multi) ? ` · ${formatMoney(sl[sl.length - 1].amount, g.currency)}` : '';
           const item = trySeries(sl, tag + ':' + sl[sl.length - 1].amount.toFixed(2) + (si ? '@d' + dom(sl[0]) : ''), suffix);
           if (item) found.push(item);
         });
@@ -363,8 +375,8 @@ export function analyze(transactions, opts = {}) {
         const last = g.charges[g.charges.length - 1];
         seenOnce.push({
           id: g.key + ':once', name, merchant: g.merchant, via: g.via, category, categoryLabel: CATEGORIES[category] || 'Other',
-          amount: round2(last.amount), date: last.date, day: last.day, count: g.charges.length, sample: last.desc,
-          likelyAnnual: last.amount >= 30,
+          currency: g.currency, amount: round2(last.amount), date: last.date, day: last.day, count: g.charges.length, sample: last.desc,
+          likelyAnnual: convert(last.amount, g.currency, 'USD', opts.rates) >= 30,
         });
       }
     });
@@ -386,33 +398,51 @@ export function analyze(transactions, opts = {}) {
   bills.sort((a, b) => (b.perYear || 0) - (a.perYear || 0));
   seenOnce.sort((a, b) => b.amount - a.amount);
 
+  const money = { preferred: opts.currency || 'auto', used, rates: opts.rates || null };
+  const feeList = fees.map((f) => ({ date: f.date, day: f.day, amount: round2(f.amount), currency: f.currency, desc: f.desc, type: f.fee.id, name: f.fee.name, tip: f.fee.tip }));
   return {
     range: { start: dayToISO(dataStart), end: dayToISO(dataEnd), days: spanDays, months: Math.max(1, Math.round(spanDays / 30.44)) },
     counts: { transactions: txs.length, spend: spendCount },
     subscriptions, bills, seenOnce,
-    fees: fees.map((f) => ({ date: f.date, day: f.day, amount: round2(f.amount), desc: f.desc, type: f.fee.id, name: f.fee.name, tip: f.fee.tip })),
-    ...summarize({ subscriptions, bills, seenOnce, fees, today, dataEnd }),
+    fees: feeList,
+    money,
+    ...summarize({ subscriptions, bills, seenOnce, fees: feeList, today, dataEnd, money }),
     warnings: spanDays < 60 ? ['This covers less than 2 months. Add more statements to catch monthly charges reliably, and at least 12 months to catch yearly renewals.'] : spanDays < 330 ? ['Yearly renewals only show up if your statements cover a full year. Add older statements to catch them.'] : [],
   };
 }
 
 const bySpend = (a, b) => (b.status === 'active') - (a.status === 'active') || (b.perYear || 0) - (a.perYear || 0);
 
+/**
+ * Money helpers for one analysis: `cur` is the display currency, `cv` converts an amount into it,
+ * `fmt` formats in any currency.
+ */
+export function moneyContext({ preferred = 'auto', used = {}, rates = null } = {}) {
+  const cur = pickCurrency(preferred, used);
+  const cv = (n, from) => convert(n || 0, from || cur, cur, rates);
+  return { cur, rates, cv, fmt: (n, c = cur) => formatMoney(n, c), currencies: Object.keys(used).sort((a, b) => used[b] - used[a]) };
+}
+
 /** Services, alerts and totals for a set of items. analyze() uses it, and so do manual entries. */
-export function summarize({ subscriptions, bills, seenOnce, fees, today, dataEnd }) {
+export function summarize({ subscriptions, bills, seenOnce, fees, today, dataEnd, money }) {
+  const mc = moneyContext(money);
+  const { cv } = mc;
   const active = subscriptions.filter((s) => s.status === 'active');
-  const services = summarizeServices([...active, ...bills.filter((b) => b.status === 'active' && b.usage)]);
-  const alerts = buildAlerts({ subscriptions, bills, fees, seenOnce, today, dataEnd, services });
+  const services = summarizeServices([...active, ...bills.filter((b) => b.status === 'active' && b.usage)], mc);
+  const alerts = buildAlerts({ subscriptions, bills, fees, seenOnce, today, dataEnd, services, mc });
   const ai = services.filter((x) => x.category === 'ai');
+  const yearly = (list) => list.reduce((s, x) => s + cv(x.perYear || 0, x.currency), 0);
   return {
+    currency: mc.cur,
+    currencies: mc.currencies,
     services,
-    feeTotal: round2(fees.reduce((s, f) => s + f.amount, 0)),
+    feeTotal: round2(fees.reduce((s, f) => s + cv(f.amount, f.currency), 0)),
     alerts,
     totals: {
       activeCount: active.length,
-      perYear: round2(active.reduce((s, x) => s + (x.perYear || 0), 0)),
-      perMonth: round2(active.reduce((s, x) => s + (x.perYear || 0), 0) / 12),
-      billsPerYear: round2(bills.filter((b) => b.status === 'active').reduce((s, x) => s + (x.perYear || 0), 0)),
+      perYear: round2(yearly(active)),
+      perMonth: round2(yearly(active) / 12),
+      billsPerYear: round2(yearly(bills.filter((b) => b.status === 'active'))),
       ai: { services: ai.length, seats: ai.reduce((n, x) => n + x.seats, 0), perMonth: round2(ai.reduce((n, x) => n + x.perMonth, 0)), perYear: round2(ai.reduce((n, x) => n + x.perYear, 0)) },
     },
   };
@@ -435,9 +465,9 @@ function renewal(anchorISO, cadence, k) {
 /**
  * Subscriptions someone typed in instead of linking a bank: name, price, how often, next renewal.
  * They become ordinary items (cancel guides, plans, renewals, overlap alerts), marked manual.
- * @param {{id:string, name:string, amount:number, cadence:string, nextOn:string, startedOn?:string|null}[]} list
+ * @param {{id:string, name:string, amount:number, cadence:string, nextOn:string, startedOn?:string|null, currency?:string|null}[]} list
  */
-export function manualItems(list, today) {
+export function manualItems(list, today, fallbackCurrency = 'USD') {
   return list.map((e) => {
     const cadence = CADENCES.find((c) => c.id === e.cadence) || CADENCES.find((c) => c.id === 'monthly');
     const merchant = matchMerchantName(e.name);
@@ -452,7 +482,7 @@ export function manualItems(list, today) {
       name: e.name.trim() || (merchant ? merchant.name : 'Subscription'),
       merchant: merchant || null, biller: null, via: null,
       category, categoryLabel: CATEGORIES[category] || 'Other',
-      kind: 'subscription',
+      kind: 'subscription', currency: normCurrency(e.currency) || fallbackCurrency,
       cadence: { id: cadence.id, label: cadence.label, short: cadence.short, days: cadence.days, perYear: cadence.perYear },
       charges: [], count: 0, amount, perYear: round2(amount * cadence.perYear), total: 0,
       firstDate: e.startedOn || dayToISO(prev), lastDate: dayToISO(prev), lastDay: prev,
@@ -468,11 +498,13 @@ export function manualItems(list, today) {
 /** Merge manual entries into an analysis and recompute what depends on the full list. */
 export function withManual(analysis, list, today, dataEnd) {
   if (!list || !list.length) return analysis;
-  const subscriptions = [...analysis.subscriptions, ...manualItems(list, today)].sort(bySpend);
-  return { ...analysis, subscriptions, ...summarize({ ...analysis, subscriptions, today, dataEnd }) };
+  const items = manualItems(list, today, analysis.currency || 'USD');
+  const used = { ...(analysis.money && analysis.money.used) };
+  for (const it of items) used[it.currency] = (used[it.currency] || 0) + 1;
+  const money = { ...analysis.money, used };
+  const subscriptions = [...analysis.subscriptions, ...items].sort(bySpend);
+  return { ...analysis, subscriptions, money, ...summarize({ ...analysis, subscriptions, today, dataEnd, money }) };
 }
-
-function fmtPlain(n) { return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-08-11" -> "Aug 11, 2026" (alerts are read by people, not parsers). */
 const human = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${MONTHS[m - 1]} ${d}, ${y}`; };
@@ -480,7 +512,7 @@ const OVERLAP_NOUN = { video: 'streaming services', music: 'music services', ai:
 const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 
 /** One row per service you pay: seats, plan mix, combined cost, and when each seat renews. */
-function summarizeServices(items) {
+function summarizeServices(items, mc) {
   const by = new Map();
   for (const it of items) {
     const k = it.merchant ? it.merchant.id : it.biller ? it.biller.id : it.id;
@@ -489,21 +521,25 @@ function summarizeServices(items) {
   }
   return [...by.values()].map((sv) => {
     const plans = sv.items.filter((i) => !i.usage);
-    const perYear = round2(sv.items.reduce((n, i) => n + (i.perYear || 0), 0));
+    const perYear = round2(sv.items.reduce((n, i) => n + mc.cv(i.perYear || 0, i.currency), 0));
     return {
       id: sv.id, name: sv.name, category: sv.category, categoryLabel: sv.categoryLabel,
-      seats: plans.filter((i) => i.seat).length || Math.min(1, plans.length),
+      // Plans paid in different currencies (from banks in different countries) are separate seats too.
+      seats: Math.max(plans.filter((i) => i.seat).length, new Set(plans.map((i) => i.currency)).size > 1 ? plans.length : 0) || Math.min(1, plans.length),
       usage: sv.items.some((i) => i.usage),
-      plans: plans.map((i) => (i.plan ? i.plan.name : fmtPlain(i.amount))),
+      plans: plans.map((i) => (i.plan ? i.plan.name : formatMoney(i.amount, i.currency))),
       itemIds: sv.items.map((i) => i.id),
-      renewals: plans.filter((i) => i.nextDate).map((i) => ({ itemId: i.id, date: i.nextDate, day: i.nextDay, billingDay: i.billingDay, amount: i.amount })).sort((a, b) => a.day - b.day),
+      renewals: plans.filter((i) => i.nextDate).map((i) => ({ itemId: i.id, date: i.nextDate, day: i.nextDay, billingDay: i.billingDay, amount: i.amount, currency: i.currency })).sort((a, b) => a.day - b.day),
       perYear, perMonth: round2(perYear / 12),
     };
   }).sort((a, b) => b.perYear - a.perYear);
 }
 
-function buildAlerts({ subscriptions, bills, fees, seenOnce, today, dataEnd, services = [] }) {
+function buildAlerts({ subscriptions, bills, fees, seenOnce, today, dataEnd, services = [], mc }) {
   const alerts = [];
+  const { cv, fmt } = mc;
+  // In the item's own currency (what the bank shows), e.g. "€12.99 → €13.99".
+  const own = (s) => (n) => fmt(n, s.currency);
   // Several paid plans of one service (common with AI tools rotated behind a CLI proxy).
   for (const sv of services) {
     if (sv.seats < 2) continue;
@@ -512,32 +548,35 @@ function buildAlerts({ subscriptions, bills, fees, seenOnce, today, dataEnd, ser
     alerts.push({
       type: 'seats', weight: sv.perYear / 6, itemIds: sv.itemIds,
       title: `You pay for ${sv.seats} ${sv.name} plans`,
-      body: `${mix}: ${fmtPlain(sv.perMonth)} a month together${days.length ? `, renewing on the ${days.length > 1 ? days.slice(0, -1).join(', ') + ' and ' + days[days.length - 1] : days[0]}` : ''}. These aren't duplicates, so nothing to dispute. But if you rotate them, check each one still earns its keep.`,
+      body: `${mix}: ${fmt(sv.perMonth)} a month together${days.length ? `, renewing on the ${days.length > 1 ? days.slice(0, -1).join(', ') + ' and ' + days[days.length - 1] : days[0]}` : ''}. These aren't duplicates, so nothing to dispute. But if you rotate them, check each one still earns its keep.`,
       money: sv.perYear,
     });
   }
   const ref = Math.max(today, dataEnd);
   for (const s of [...subscriptions, ...bills]) {
     if (s.status !== 'active') continue;
+    const f = own(s);
     for (const h of s.hikes) {
       const per = s.cadence ? s.cadence.perYear : 12;
+      const more = cv((h.to - h.from) * per, s.currency);
       alerts.push({
-        type: 'hike', itemId: s.id, weight: (h.to - h.from) * per + 5,
+        type: 'hike', itemId: s.id, weight: more + 5,
         title: `${s.name} raised your price`,
-        body: `${fmtPlain(h.from)} → ${fmtPlain(h.to)} on ${human(h.date)}. That's +${Math.round(((h.to - h.from) / h.from) * 100)}%, or ${fmtPlain((h.to - h.from) * per)} more a year.`,
-        money: round2((h.to - h.from) * per),
+        body: `${f(h.from)} → ${f(h.to)} on ${human(h.date)}. That's +${Math.round(((h.to - h.from) / h.from) * 100)}%, or ${f((h.to - h.from) * per)} more a year.`,
+        money: round2(more),
       });
     }
     if (s.trial) {
+      const yearly = cv(s.perYear || 0, s.currency);
       alerts.push({
-        type: 'trial', itemId: s.id, weight: (s.perYear || 0) + 3,
+        type: 'trial', itemId: s.id, weight: yearly + 3,
         title: `A trial turned into a paid ${s.name} plan`,
-        body: `${fmtPlain(s.trial.from)} at first, then ${fmtPlain(s.trial.to)} from ${human(s.trial.date)}. Did you mean to keep it?`,
-        money: s.perYear,
+        body: `${f(s.trial.from)} at first, then ${f(s.trial.to)} from ${human(s.trial.date)}. Did you mean to keep it?`,
+        money: s.perYear === null ? null : round2(yearly),
       });
     }
     if (s.duplicates.length) {
-      const sum = s.duplicates.reduce((a, d) => a + d.amount, 0);
+      const sum = cv(s.duplicates.reduce((a, d) => a + d.amount, 0), s.currency);
       alerts.push({
         type: 'duplicate', itemId: s.id, weight: sum * 4 + 400,
         title: `${s.name} charged you twice`,
@@ -546,11 +585,12 @@ function buildAlerts({ subscriptions, bills, fees, seenOnce, today, dataEnd, ser
       });
     }
     if (s.cadence && s.cadence.id === 'annual' && s.nextDay !== null && s.nextDay - ref <= 60) {
+      const amt = cv(s.amount, s.currency);
       alerts.push({
-        type: 'renewal', itemId: s.id, weight: s.amount + 20,
-        title: `${s.name} renews for ${fmtPlain(s.amount)} in ${s.nextDay - ref} days`,
+        type: 'renewal', itemId: s.id, weight: amt + 20,
+        title: `${s.name} renews for ${f(s.amount)} in ${s.nextDay - ref} days`,
         body: `Expected around ${human(s.nextDate)}. Decide now, because yearly plans rarely refund after they renew.`,
-        money: s.amount,
+        money: round2(amt),
       });
     }
   }
@@ -566,32 +606,33 @@ function buildAlerts({ subscriptions, bills, fees, seenOnce, today, dataEnd, ser
   }
   for (const [cat, list] of Object.entries(byCat)) {
     if (list.length < 2) continue;
-    const sum = round2(list.reduce((a, s) => a + (s.perYear || 0), 0));
+    const sum = round2(list.reduce((a, s) => a + cv(s.perYear || 0, s.currency), 0));
     alerts.push({
       type: 'overlap', weight: sum / 3,
       title: `${list.length} ${OVERLAP_NOUN[cat] || CATEGORIES[cat].toLowerCase()} at once`,
       body: cat === 'ai'
-        ? `${list.map((s) => s.name).join(', ')}: ${fmtPlain(sum)} a year together. If one tool does most of your work, the others may be dead weight.`
-        : `${list.map((s) => s.name).join(', ')}: ${fmtPlain(sum)} a year together. Many people rotate: keep one, cancel the rest, switch next month.`,
+        ? `${list.map((s) => s.name).join(', ')}: ${fmt(sum)} a year together. If one tool does most of your work, the others may be dead weight.`
+        : `${list.map((s) => s.name).join(', ')}: ${fmt(sum)} a year together. Many people rotate: keep one, cancel the rest, switch next month.`,
       money: sum, itemIds: list.map((s) => s.id),
     });
   }
   // Small charges that slip under the radar.
-  const small = subscriptions.filter((s) => s.status === 'active' && s.amount < 10 && s.cadence && s.cadence.days <= 31);
+  const tiny = niceAmount(10, mc.cur, mc.rates);
+  const small = subscriptions.filter((s) => s.status === 'active' && cv(s.amount, s.currency) < tiny && s.cadence && s.cadence.days <= 31);
   if (small.length >= 3) {
-    const sum = round2(small.reduce((a, s) => a + (s.perYear || 0), 0));
+    const sum = round2(small.reduce((a, s) => a + cv(s.perYear || 0, s.currency), 0));
     alerts.push({
       type: 'small', weight: sum / 4,
-      title: `${small.length} small charges add up to ${fmtPlain(sum)} a year`,
-      body: `Each is under $10 a month, which makes them easy to forget: ${small.map((s) => s.name).join(', ')}.`,
+      title: `${small.length} small charges add up to ${fmt(sum)} a year`,
+      body: `Each is under ${formatMoney(tiny, mc.cur, { cents: false })} a month, which makes them easy to forget: ${small.map((s) => s.name).join(', ')}.`,
       money: sum, itemIds: small.map((s) => s.id),
     });
   }
   if (fees.length) {
-    const sum = round2(fees.reduce((a, f) => a + f.amount, 0));
+    const sum = round2(fees.reduce((a, f) => a + cv(f.amount, f.currency), 0));
     alerts.push({
       type: 'fees', weight: sum * 2 + 10,
-      title: `${fmtPlain(sum)} in bank and card fees`,
+      title: `${fmt(sum)} in bank and card fees`,
       body: `${fees.length} fee${fees.length > 1 ? 's' : ''}. Many banks refund fees when you simply ask. See the Fees section for what to say.`,
       money: sum,
     });
@@ -599,10 +640,10 @@ function buildAlerts({ subscriptions, bills, fees, seenOnce, today, dataEnd, ser
   const annualOnce = seenOnce.filter((o) => o.likelyAnnual);
   if (annualOnce.length) {
     alerts.push({
-      type: 'once', weight: annualOnce.reduce((a, o) => a + o.amount, 0) / 4,
+      type: 'once', weight: annualOnce.reduce((a, o) => a + cv(o.amount, o.currency), 0) / 4,
       title: `${annualOnce.length} possible yearly plan${annualOnce.length > 1 ? 's' : ''}`,
-      body: `${annualOnce.map((o) => `${o.name} (${fmtPlain(o.amount)} on ${human(o.date)})`).join(', ')}. Each was charged once in these statements, but they are known subscription services and often renew yearly at a higher price. Check for auto-renewal.`,
-      money: round2(annualOnce.reduce((a, o) => a + o.amount, 0)),
+      body: `${annualOnce.map((o) => `${o.name} (${fmt(o.amount, o.currency)} on ${human(o.date)})`).join(', ')}. Each was charged once in these statements, but they are known subscription services and often renew yearly at a higher price. Check for auto-renewal.`,
+      money: round2(annualOnce.reduce((a, o) => a + cv(o.amount, o.currency), 0)),
     });
   }
   return alerts.sort((a, b) => b.weight - a.weight);

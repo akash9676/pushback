@@ -25,6 +25,7 @@ const GAPS = [
   ['Trials that turned into charges', 'Spots the $0.99 → $14.95 jump and adds trial end dates to your calendar.'],
   ['A calendar feed, not more notifications', 'Subscribe once from Google, Apple or Outlook. Renewals and trial ends show up where you already look.'],
   ['Bank fees you can ask back', 'Overdraft, foreign transaction and late fees, with a short script for asking the bank to refund them.'],
+  ['Banks in every country, every currency', 'Link European banks directly (open banking), US and Canadian ones through Plaid or SimpleFIN, and upload a statement from anywhere else. ₹649, €13.99 and $20 stay as charged; totals add up in your currency.'],
 ];
 
 /** The app uses hash routing (#/path), so in-page links scroll by id instead of changing the hash. */
@@ -139,7 +140,7 @@ export function Landing({ section }: { section?: 'pricing' } = {}) {
         <div className="mx-auto max-w-[1080px] px-4 py-20 sm:px-6">
           <div className="grid gap-10 md:grid-cols-3">
             {[
-              ['01', 'Find', 'Plaid or SimpleFIN pulls two years of transactions. The engine knows 140+ services, tells billers from subscriptions, and spots yearly renewals and parallel seats.'],
+              ['01', 'Find', 'Your banks, in any country, or an uploaded statement give up to two years of transactions. The engine knows 140+ services, tells billers from subscriptions, and spots yearly renewals and parallel seats.'],
               ['02', 'Cancel', 'Step-by-step cancel guides with direct links, a difficulty rating, and the trick each company uses to keep you. You log how and when you cancelled.'],
               ['03', 'Prove', 'Pushback checks your bank feed after the next billing date. Still charged? You get a dispute letter with the right law and deadline, ready to send.'],
             ].map(([n, t, b]) => (
@@ -194,7 +195,7 @@ export function Landing({ section }: { section?: 'pricing' } = {}) {
               </button>
             </div>
             <pre className="mono overflow-x-auto whitespace-pre-wrap break-all text-[13px] leading-relaxed"><span className="opacity-50">$ </span>{cmd}</pre>
-            <p className="mt-4 text-[12px] opacity-60">Then open http://localhost:8080. Docs, Plaid and SimpleFIN setup are in the README.</p>
+            <p className="mt-4 text-[12px] opacity-60">Then open http://localhost:8080. Bank setup for Europe, the US and everywhere else is in the README.</p>
           </div>
         </div>
       </section>
@@ -249,7 +250,7 @@ function Pricing({ billing }: { billing: { monthly: string; yearly: string | nul
   const plans = [
     {
       name: 'Self-hosted', price: 'Free', per: 'forever', blurb: 'The whole app on your own server. Your data never leaves it.',
-      features: ['Unlimited banks and sync', 'Calendar feed, letters, everything', 'Bring your own Plaid or SimpleFIN', 'One command with Docker'],
+      features: ['Unlimited banks and sync', 'Calendar feed, letters, everything', 'Banks in any country, any currency', 'One command with Docker'],
       cta: <a href="#/home" onClick={jump('self-host')}><Button className="w-full" icon={<Server className="size-4" />}>Self-host it</Button></a>,
     },
     {

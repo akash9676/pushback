@@ -4,7 +4,17 @@ export type { Insights, Item, Action, Alert, Service, Upcoming, Trial, Verificat
 export interface Config {
   mode: 'server' | 'demo' | 'cloud';
   auth: { password: boolean; workos: boolean; signup: boolean };
-  providers: { plaid: string | null; simplefin: boolean; demo: boolean };
+  providers: {
+    plaid: string | null;
+    /** Countries the Plaid account is enabled for (Plaid covers the US, Canada and a few in Europe). */
+    plaidCountries?: string[];
+    simplefin: boolean;
+    /** Enable Banking: ~2,500 European banks over PSD2. */
+    enablebanking?: boolean;
+    /** Statement upload (CSV / OFX / pasted text): every bank, every country. */
+    upload?: boolean;
+    demo: boolean;
+  };
   /** Only on a paid hosted instance. Self-hosted servers and the demo have everything unlocked. */
   billing?: { enabled: true; monthly: string; yearly: string | null; freeConnections: number } | { enabled: false };
 }
@@ -37,7 +47,7 @@ export interface User {
 export interface BankAccount { id: string; name: string; mask: string | null; type: string | null; currency: string | null; balance: number | null }
 export interface Connection {
   id: string;
-  provider: 'plaid' | 'simplefin' | 'demo' | 'upload';
+  provider: 'plaid' | 'simplefin' | 'enablebanking' | 'demo' | 'upload';
   institution: string;
   status: 'active' | 'syncing' | 'error' | 'reauth';
   error: string | null;
@@ -49,6 +59,9 @@ export interface Connection {
 export interface SessionInfo { id: string; current: boolean; userAgent: string; ip: string; createdAt: string; lastSeenAt: string }
 export interface ActivityEvent { id: number; type: string; ip: string; meta: Record<string, unknown>; at: string }
 export interface SyncResult { ok: boolean; error?: string; reauth?: boolean; added?: number }
+export interface UploadInput { text: string; filename: string; name: string; currency?: string; connectionId?: string }
+export interface UploadResult { id: string; ok: boolean; added: number; currency: string; from: string; to: string; warnings: string[] }
+export interface Bank { name: string; country: string; logo: string | null; bic: string | null; maxConsentDays: number; beta: boolean }
 
 export interface Api {
   config(): Promise<Config>;
@@ -59,7 +72,8 @@ export interface Api {
   workosUrl(intent: 'signin' | 'signup'): string;
   /** When set, sign-in starts in code (AuthKit's PKCE redirect) instead of following workosUrl. */
   startWorkos?(intent: 'signin' | 'signup'): void;
-  updateProfile(patch: { name?: string; preferences?: User['preferences'] }): Promise<User>;
+  /** currency: a display currency (ISO 4217) or 'auto'. */
+  updateProfile(patch: { name?: string; currency?: string; preferences?: User['preferences'] }): Promise<User>;
   changePassword(current: string | undefined, next: string): Promise<void>;
   sessions(): Promise<SessionInfo[]>;
   revokeSession(id: string): Promise<void>;
@@ -71,6 +85,12 @@ export interface Api {
   plaidLinkToken(connectionId?: string): Promise<{ linkToken: string }>;
   plaidExchange(publicToken: string, institution: string): Promise<SyncResult>;
   linkSimpleFin(setupToken: string): Promise<SyncResult>;
+  /** A statement from any bank, in any currency. connectionId adds it to an uploaded account. */
+  uploadStatement(input: UploadInput): Promise<UploadResult>;
+  /** European banks for one country (Enable Banking). */
+  banks(country: string): Promise<Bank[]>;
+  /** Start a European bank login; returns the bank's page to send the person to. */
+  startBankLink(input: { country: string; bank: string; maxConsentDays?: number; connectionId?: string }): Promise<{ url: string }>;
   sync(connectionId: string): Promise<SyncResult>;
   unlink(connectionId: string): Promise<void>;
 

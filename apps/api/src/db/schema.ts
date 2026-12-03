@@ -13,7 +13,8 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash'),
   workosId: text('workos_id'),
   emailVerified: boolean('email_verified').notNull().default(false),
-  currency: text('currency').notNull().default('USD'),
+  /** Display currency for totals, or 'auto' (the one most charges are in). */
+  currency: text('currency').notNull().default('auto'),
   /** Letter details (name on card, last 4, card type). Never card numbers. */
   preferences: jsonb('preferences').$type<{ letterName?: string; last4?: string; cardType?: 'credit' | 'debit' }>().notNull().default({}),
   calendarToken: text('calendar_token'),
@@ -49,7 +50,7 @@ export const sessions = pgTable('sessions', {
 export const connections = pgTable('connections', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-  provider: text('provider', { enum: ['plaid', 'simplefin', 'demo', 'upload'] }).notNull(),
+  provider: text('provider', { enum: ['plaid', 'simplefin', 'enablebanking', 'demo', 'upload'] }).notNull(),
   institution: text('institution').notNull().default(''),
   status: text('status', { enum: ['active', 'syncing', 'error', 'reauth'] }).notNull().default('active'),
   error: text('error'),
@@ -121,6 +122,8 @@ export const manualSubscriptions = pgTable('manual_subscriptions', {
   cadence: text('cadence', { enum: ['weekly', 'biweekly', 'monthly', 'quarterly', 'semiannual', 'annual'] }).notNull(),
   /** The next renewal when it was entered; the engine rolls it forward. */
   nextOn: date('next_on', { mode: 'string' }).notNull(),
+  /** ISO 4217; null = the display currency. */
+  currency: text('currency'),
   createdAt: created(),
 }, (t) => [index('manual_subscriptions_user_idx').on(t.userId)]);
 

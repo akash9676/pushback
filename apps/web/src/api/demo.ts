@@ -3,7 +3,7 @@
 import type { Action, DemoAccount, ManualSubscription } from '@pushback/core';
 // The engine (~100 KB) loads on first use, not with the page.
 const core = () => import('@pushback/core');
-import type { Api, Config, Connection, SessionInfo, ActivityEvent, User } from './types';
+import type { Api, Config, Connection, SessionInfo, ActivityEvent, User, UploadInput, UploadResult } from './types';
 import { ApiError } from './types';
 
 const KEY = 'pushback-demo-v2';
@@ -13,9 +13,11 @@ interface State {
   actions: Record<string, Action>;
   trials: { id: string; name: string; endsOn: string; price?: number | null }[];
   manual: ManualSubscription[];
+  /** Statements uploaded in the demo, kept only in this browser. */
+  uploads: { id: string; name: string; currency: string; createdAt: string; txs: { date: string; desc: string; amount: number; currency?: string }[] }[];
   activity: ActivityEvent[];
 }
-const empty = (): State => ({ user: null, linked: null, actions: {}, trials: [], manual: [], activity: [] });
+const empty = (): State => ({ user: null, linked: null, actions: {}, trials: [], manual: [], uploads: [], activity: [] });
 // Only 'bank' operations pause briefly so their progress state is visible; everything else is instant.
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const today = () => Math.floor(Date.now() / 86_400_000);
@@ -44,14 +46,14 @@ export class DemoApi implements Api {
   }
 
   async config(): Promise<Config> {
-    return { mode: 'demo', auth: { password: true, workos: false, signup: true }, providers: { plaid: null, simplefin: false, demo: true }, billing: { enabled: false } };
+    return { mode: 'demo', auth: { password: true, workos: false, signup: true }, providers: { plaid: null, simplefin: false, enablebanking: false, upload: true, demo: true }, billing: { enabled: false } };
   }
   async me() { return this.state.user; }
   async signUp(i: { email: string; password: string; name?: string }) { return this.signIn(i, i.name); }
   async signIn(i: { email: string; password: string }, name?: string) {
     const email = i.email.trim().toLowerCase() || 'demo@pushback.app';
     this.state.user = {
-      id: 'demo', email, name: name ?? this.state.user?.name ?? '', currency: 'USD', preferences: this.state.user?.preferences ?? {},
+      id: 'demo', email, name: name ?? this.state.user?.name ?? '', currency: this.state.user?.currency ?? 'auto', preferences: this.state.user?.preferences ?? {},
       hasPassword: true, workos: false, emailVerified: false, calendar: false, createdAt: this.state.user?.createdAt ?? new Date().toISOString(),
     };
     this.log('login', { method: 'demo' });
@@ -59,9 +61,9 @@ export class DemoApi implements Api {
   }
   async signOut() { this.state.user = null; this.save(); return { redirect: null }; }
   workosUrl() { return '#'; }
-  async updateProfile(patch: { name?: string; preferences?: User['preferences'] }) {
+  async updateProfile(patch: { name?: string; currency?: string; preferences?: User['preferences'] }) {
     const u = this.need();
-    this.state.user = { ...u, ...(patch.name !== undefined ? { name: patch.name } : {}), preferences: { ...u.preferences, ...(patch.preferences || {}) } };
+    this.state.user = { ...u, ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.currency ? { currency: patch.currency } : {}), preferences: { ...u.preferences, ...(patch.preferences || {}) } };
     this.log('profile_updated'); this.save();
     return this.state.user;
   }
@@ -76,13 +78,41 @@ export class DemoApi implements Api {
 
   async connections(): Promise<Connection[]> {
     this.need();
-    if (!this.state.linked) return [];
+    const uploads: Connection[] = this.state.uploads.map((u) => ({
+      id: u.id, provider: 'upload', institution: u.name, status: 'active', error: null, createdAt: u.createdAt, lastSyncedAt: u.createdAt,
+      accounts: [...new Set(u.txs.map((t) => t.currency || u.currency))].map((c) => ({ id: `${u.id}:${c}`, name: u.name, mask: null, type: null, currency: c, balance: null })),
+    }));
+    if (!this.state.linked) return uploads;
     return [{
       id: this.state.linked.id, provider: 'demo', institution: 'Demo Bank', status: 'active', error: null,
       createdAt: this.state.linked.createdAt, lastSyncedAt: this.state.linked.lastSyncedAt,
       accounts: (await this.bank()).accounts.map((a) => ({ id: a.id, name: a.name, mask: a.mask, type: a.type, currency: 'USD', balance: a.balance })),
-    }];
+    }, ...uploads];
   }
+  async uploadStatement(input: UploadInput): Promise<UploadResult> {
+    const u = this.need();
+    const { parseStatement, normCurrency } = await core();
+    const parsed = parseStatement(input.text, input.filename);
+    if (!parsed.transactions.length) throw new ApiError(400, parsed.warnings?.[0] || 'No transactions found in that file. Try the CSV export from your bank.');
+    const currency = normCurrency(input.currency) || parsed.currency || normCurrency(u.currency) || 'USD';
+    const txs = parsed.transactions.map((t) => ({ date: t.date, desc: t.desc, amount: t.amount, ...(t.currency ? { currency: t.currency } : {}) }));
+    const existing = input.connectionId ? this.state.uploads.find((x) => x.id === input.connectionId) : null;
+    let id: string;
+    if (existing) {
+      const seen = new Set(existing.txs.map((t) => `${t.date}|${t.amount}|${t.desc}`));
+      existing.txs.push(...txs.filter((t) => !seen.has(`${t.date}|${t.amount}|${t.desc}`)));
+      id = existing.id;
+    } else {
+      id = uid();
+      this.state.uploads.push({ id, name: input.name, currency, createdAt: new Date().toISOString(), txs });
+      this.log('connection_added', { provider: 'upload' });
+    }
+    try { this.save(); } catch { /* storage full: still works until reload */ }
+    const dates = txs.map((t) => t.date).sort();
+    return { id, ok: true, added: txs.length, currency, from: dates[0], to: dates[dates.length - 1], warnings: parsed.warnings ?? [] };
+  }
+  async banks(): Promise<never> { throw new ApiError(400, 'Linking European banks works on a self-hosted server with Enable Banking. In the demo, upload a statement instead.'); }
+  async startBankLink(): Promise<never> { throw new ApiError(400, 'Linking European banks works on a self-hosted server with Enable Banking.'); }
   async linkDemo() {
     this.need();
     await Promise.all([this.bank(), wait(450)]);
@@ -100,16 +130,19 @@ export class DemoApi implements Api {
     this.save();
     return { ok: true, added: 0 };
   }
-  async unlink() {
-    this.state.linked = null;
+  async unlink(id: string) {
+    if (this.state.uploads.some((u) => u.id === id)) this.state.uploads = this.state.uploads.filter((u) => u.id !== id);
+    else this.state.linked = null;
     this.log('connection_removed', { provider: 'demo' }); this.save();
   }
 
   async insights() {
     this.need();
     const { buildInsights } = await core();
+    const uploaded = this.state.uploads.flatMap((u) => u.txs.map((t) => ({ ...t, currency: t.currency || u.currency, account: u.name })));
     return buildInsights({
-      transactions: this.state.linked ? (await this.bank()).txs : [],
+      currency: this.state.user?.currency || 'auto',
+      transactions: [...(this.state.linked ? (await this.bank()).txs.map((t) => ({ ...t, currency: 'USD' })) : []), ...uploaded],
       actions: Object.values(this.state.actions),
       trials: this.state.trials,
       manual: this.state.manual,

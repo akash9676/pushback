@@ -13,7 +13,8 @@ import type { Ctx } from '../app.js';
 
 const Profile = z.object({
   name: z.string().trim().max(80).optional(),
-  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  /** A display currency, or "auto" for the one most charges are in. */
+  currency: z.string().regex(/^([A-Z]{3}|auto)$/).optional(),
   preferences: z.object({
     letterName: z.string().trim().max(120).optional(),
     last4: z.string().regex(/^\d{4}$/, 'Last 4 digits only.').or(z.literal('')).optional(),

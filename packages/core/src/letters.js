@@ -1,8 +1,11 @@
 // Escalation letters. Plain text, ready to paste into an email, a bank's secure message, or print and mail.
 // These cite US federal rules. They are templates, not legal advice.
 import { dayToISO, toDay } from './statement.js';
+import { formatMoney } from './money.js';
 
-const money = (n) => '$' + Number(n || 0).toFixed(2);
+// Letters quote amounts in the currency the charge was made in.
+let letterCurrency = 'USD';
+const money = (n) => formatMoney(Number(n || 0), letterCurrency);
 const fmtDate = (iso) => {
   if (!iso) return '[date]';
   const [y, m, d] = iso.split('-').map(Number);
@@ -38,6 +41,7 @@ export const LETTERS = [
  */
 export function buildLetter(kind, ctx) {
   const { item, profile = {}, log = {}, todayISO } = ctx;
+  letterCurrency = item.currency || 'USD';
   const name = profile.name || '[Your full name]';
   const email = profile.email || '[email on the account]';
   const last4 = profile.last4 ? profile.last4 : '[last 4 digits]';
@@ -155,7 +159,8 @@ ${name}`,
 }
 
 /** A short phone script for fee refunds and price-hike pushback. */
-export function phoneScript(kind, { name, amount, date, newPrice, oldPrice } = {}) {
+export function phoneScript(kind, { name, amount, date, newPrice, oldPrice, currency = 'USD' } = {}) {
+  letterCurrency = currency;
   if (kind === 'fee') {
     return `"Hi, I noticed a ${name ? name.toLowerCase() : 'fee'} of ${money(amount)} on ${date ? fmtDate(date) : 'my statement'}. I've been a customer for a while and I'd like to ask for a one-time courtesy refund. Can you take care of that today?"
 

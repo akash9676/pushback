@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { and, eq, max, sql } from 'drizzle-orm';
 import { analyzeTransactions, buildInsights, calendarEvents, buildICS } from '@pushback/core';
 import { getAnalysis, putAnalysis } from '../lib/analysis-cache.js';
+import { getRates } from '../services/rates.js';
 import { accounts, connections, transactions, subscriptionActions, trials, manualSubscriptions, users } from '../db/schema.js';
 import { parse, notFound } from '../lib/http.js';
 import { requireUser } from '../lib/session.js';
@@ -28,30 +29,36 @@ const ManualBody = z.object({
   amount: z.number().min(0).max(100000),
   cadence: z.enum(['weekly', 'biweekly', 'monthly', 'quarterly', 'semiannual', 'annual']),
   nextOn: isoDate,
+  currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
 });
 const itemKey = z.string().min(1).max(200);
 
 export async function loadInsights(db: DB, userId: string) {
-  const [acts, trs, man, meta] = await Promise.all([
+  const [acts, trs, man, meta, me] = await Promise.all([
     db.select().from(subscriptionActions).where(eq(subscriptionActions.userId, userId)),
     db.select().from(trials).where(eq(trials.userId, userId)),
     db.select().from(manualSubscriptions).where(eq(manualSubscriptions.userId, userId)),
     db.select({ at: max(connections.lastSyncedAt), n: sql<number>`(select count(*)::int from ${transactions} where ${transactions.userId} = ${userId})` })
       .from(connections).where(eq(connections.userId, userId)),
+    db.select({ currency: users.currency }).from(users).where(eq(users.id, userId)),
   ]);
   const lastSyncedAt = meta[0]?.at ? meta[0].at.toISOString() : null;
   const today = Math.floor(Date.now() / 86400000);
-  const sig = `${today}|${lastSyncedAt}|${meta[0]?.n ?? 0}`;
+  const currency = me[0]?.currency || 'auto';
+  const fx = getRates();
+  const rates = fx.live ? fx.rates : null;
+  const sig = `${today}|${lastSyncedAt}|${meta[0]?.n ?? 0}|${currency}|${fx.date}|${fx.live}`;
 
   let prepared = getAnalysis(userId, sig);
   if (!prepared) {
-    const txs = await db.select({ date: transactions.postedOn, desc: transactions.description, amount: transactions.amount, pending: transactions.pending, accountName: accounts.name, mask: accounts.mask })
+    const txs = await db.select({ date: transactions.postedOn, desc: transactions.description, amount: transactions.amount, pending: transactions.pending, accountName: accounts.name, mask: accounts.mask, currency: accounts.currency })
       .from(transactions)
       .leftJoin(accounts, and(eq(accounts.connectionId, transactions.connectionId), eq(accounts.externalId, transactions.accountExternalId)))
       .where(eq(transactions.userId, userId));
     prepared = analyzeTransactions(
-      txs.map((t) => ({ date: t.date, desc: t.desc, amount: t.amount, pending: t.pending, account: t.accountName ? `${t.accountName}${t.mask ? ' ••' + t.mask : ''}` : null })),
+      txs.map((t) => ({ date: t.date, desc: t.desc, amount: t.amount, pending: t.pending, currency: t.currency, account: t.accountName ? `${t.accountName}${t.mask ? ' ••' + t.mask : ''}` : null })),
       today,
+      { currency, rates },
     );
     putAnalysis(userId, sig, prepared);
   }
@@ -61,8 +68,9 @@ export async function loadInsights(db: DB, userId: string) {
     today,
     actions: acts.map((a) => ({ ...a, updatedAt: a.updatedAt.toISOString() })),
     trials: trs.map((t) => ({ id: t.id, name: t.name, endsOn: t.endsOn, price: t.price })),
-    manual: man.map((m) => ({ id: m.id, name: m.name, amount: m.amount, cadence: m.cadence, nextOn: m.nextOn })),
+    manual: man.map((m) => ({ id: m.id, name: m.name, amount: m.amount, cadence: m.cadence, nextOn: m.nextOn, currency: m.currency })),
     lastSyncedAt,
+    currency, rates, ratesDate: fx.date,
   });
 }
 

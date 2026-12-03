@@ -7,10 +7,11 @@ import { audit } from '../lib/audit.js';
 import { forgetAnalysis } from '../lib/analysis-cache.js';
 import type { Plaid } from '../providers/plaid.js';
 import type { SimpleFIN } from '../providers/simplefin.js';
+import type { EnableBanking, EBSecret } from '../providers/enablebanking.js';
 import { demoSync } from '../providers/demo.js';
 import { ProviderError, type SyncResult, type ProviderTx } from '../providers/types.js';
 
-export interface Providers { plaid: Plaid | null; simplefin: SimpleFIN; vault: Vault }
+export interface Providers { plaid: Plaid | null; simplefin: SimpleFIN; enablebanking: EnableBanking | null; vault: Vault }
 type Connection = typeof connections.$inferSelect;
 
 const CHUNK = 400;
@@ -28,6 +29,9 @@ export async function syncConnection(db: DB, p: Providers, conn: Connection, log
       result = await p.plaid.sync(p.vault.open(conn.secret!), conn.cursor);
     } else if (conn.provider === 'simplefin') {
       result = await p.simplefin.sync(p.vault.open(conn.secret!), conn.cursor);
+    } else if (conn.provider === 'enablebanking') {
+      if (!p.enablebanking) throw new ProviderError('Enable Banking is not configured on this server.');
+      result = await p.enablebanking.sync(JSON.parse(p.vault.open(conn.secret!)) as EBSecret, conn.cursor);
     } else {
       await db.update(connections).set({ status: 'active' }).where(eq(connections.id, conn.id));
       return { ok: true };
@@ -51,7 +55,7 @@ export async function syncConnection(db: DB, p: Providers, conn: Connection, log
   }
 }
 
-async function store(db: DB, conn: Connection, r: SyncResult) {
+export async function store(db: DB, conn: Connection, r: SyncResult) {
   await db.transaction(async (tx) => {
     for (const a of r.accounts) {
       await tx.insert(accounts).values({ ...a, connectionId: conn.id, userId: conn.userId })
@@ -82,10 +86,15 @@ export function startScheduler(db: DB, p: Providers, hours: number, log: Fastify
   const tick = async () => {
     const cutoff = new Date(Date.now() - hours * 3_600_000);
     // On a paid hosted instance, background sync is a Pro feature (each sync costs the host money).
+    // PSD2 banks allow about 4 reads a day without the person present, so European banks wait longer.
+    const psd2Cutoff = new Date(Date.now() - Math.max(hours, 8) * 3_600_000);
     const due = await db.select({ c: connections }).from(connections).innerJoin(users, eq(users.id, connections.userId)).where(and(
-      inArray(connections.provider, ['plaid', 'simplefin']),
+      inArray(connections.provider, ['plaid', 'simplefin', 'enablebanking']),
       inArray(connections.status, ['active', 'error']),
-      or(isNull(connections.lastSyncedAt), lt(connections.lastSyncedAt, cutoff)),
+      or(
+        and(inArray(connections.provider, ['plaid', 'simplefin']), or(isNull(connections.lastSyncedAt), lt(connections.lastSyncedAt, cutoff))),
+        and(eq(connections.provider, 'enablebanking'), or(isNull(connections.lastSyncedAt), lt(connections.lastSyncedAt, psd2Cutoff))),
+      ),
       opts.proOnly ? eq(users.plan, 'pro') : undefined,
     )).limit(25);
     for (const { c } of due) await syncConnection(db, p, c, log);

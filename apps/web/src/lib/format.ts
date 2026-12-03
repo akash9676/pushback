@@ -4,11 +4,17 @@ function nf(currency: string, digits: number) {
   if (!fmtCache.has(k)) fmtCache.set(k, new Intl.NumberFormat(undefined, { style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits }));
   return fmtCache.get(k)!;
 }
+// Totals are shown in the person's display currency (set from insights as they load); a single
+// plan's prices are shown in the currency it's actually paid in (pass `currency`).
+let display = 'USD';
+export function setDisplayCurrency(c: string | null | undefined) { if (c && /^[A-Z]{3}$/.test(c)) display = c; }
+export const displayCurrency = () => display;
+
 /** $1,234 for big round figures, $12.99 for prices. */
-export function money(n: number | null | undefined, opts: { cents?: boolean; currency?: string } = {}) {
+export function money(n: number | null | undefined, opts: { cents?: boolean; currency?: string | null } = {}) {
   if (n === null || n === undefined || !Number.isFinite(n)) return '—';
   const cents = opts.cents ?? Math.abs(n) < 1000;
-  return nf(opts.currency || 'USD', cents ? 2 : 0).format(n);
+  try { return nf(opts.currency || display, cents ? 2 : 0).format(n); } catch { return `${opts.currency || display} ${n.toFixed(cents ? 2 : 0)}`; }
 }
 
 const DAY = 86_400_000;

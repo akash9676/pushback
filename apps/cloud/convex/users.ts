@@ -43,7 +43,7 @@ export const upsert = internalMutation({
     const u = await ctx.db.query('users').withIndex('by_workos', (q) => q.eq('workosId', a.workosId)).unique();
     if (u) { if (a.email && a.email !== u.email) await ctx.db.patch(u._id, { email: a.email }); return u._id; }
     const id = await ctx.db.insert('users', {
-      workosId: a.workosId, email: a.email, name: a.name, currency: 'USD', preferences: {}, plan: 'free', planCancelsAtPeriodEnd: false,
+      workosId: a.workosId, email: a.email, name: a.name, currency: 'auto', preferences: {}, plan: 'free', planCancelsAtPeriodEnd: false,
     });
     await logEvent(ctx, id, 'signup');
     return id;
@@ -53,6 +53,8 @@ export const upsert = internalMutation({
 export const updateProfile = mutation({
   args: {
     name: v.optional(v.string()),
+    /** A display currency (ISO 4217), or "auto" for the one most charges are in. */
+    currency: v.optional(v.string()),
     preferences: v.optional(v.object({ letterName: v.optional(v.string()), last4: v.optional(v.string()), cardType: v.optional(v.union(v.literal('credit'), v.literal('debit'))) })),
   },
   handler: async (ctx, a) => {
@@ -60,7 +62,12 @@ export const updateProfile = mutation({
     if (a.name !== undefined && a.name.length > 80) fail(400, 'Names can be up to 80 characters.');
     if (a.preferences?.last4 && !/^\d{4}$/.test(a.preferences.last4)) fail(400, 'Use the last 4 digits only.');
     if ((a.preferences?.letterName?.length ?? 0) > 120) fail(400, 'That name is too long.');
-    await ctx.db.patch(u._id, { ...(a.name !== undefined ? { name: a.name.trim() } : {}), ...(a.preferences ? { preferences: a.preferences } : {}) });
+    if (a.currency !== undefined && !/^([A-Z]{3}|auto)$/.test(a.currency)) fail(400, 'Pick a currency.');
+    await ctx.db.patch(u._id, {
+      ...(a.name !== undefined ? { name: a.name.trim() } : {}),
+      ...(a.preferences ? { preferences: a.preferences } : {}),
+      ...(a.currency ? { currency: a.currency } : {}),
+    });
     await logEvent(ctx, u._id, 'profile_updated');
     return publicUser((await ctx.db.get(u._id))!);
   },
@@ -118,6 +125,13 @@ export const deleteAccount = action({ args: { confirm: v.string() }, handler: as
     await new Stripe(process.env.STRIPE_SECRET_KEY).cancelSubscription(u.stripeSubscriptionId).catch(() => undefined);
   }
   while (!(await ctx.runMutation(internal.users.purge, { userId: u._id }))) { /* batches until everything is gone */ }
+} });
+
+/** One-off: people created before currencies could be chosen got 'USD'; make that "follow my charges". */
+export const migrateCurrency = internalMutation({ args: {}, handler: async (ctx) => {
+  let n = 0;
+  for (const u of await ctx.db.query('users').collect()) if (u.currency === 'USD') { await ctx.db.patch(u._id, { currency: 'auto' }); n++; }
+  return n;
 } });
 
 /** Deletes a user's data in batches (Convex caps writes per mutation). Returns true when done. */

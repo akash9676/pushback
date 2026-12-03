@@ -11,7 +11,7 @@ import { ConvexProviderWithAuthKit } from '@convex-dev/workos';
 import { ConvexReactClient, useConvexAuth, useQuery } from 'convex/react';
 import { anyApi } from 'convex/server';
 import { ConvexError } from 'convex/values';
-import { ApiError, type Api, type Config, type Connection, type Insights, type SyncResult, type User, type ActivityEvent } from './types';
+import { ApiError, type Api, type Config, type Connection, type Insights, type SyncResult, type User, type ActivityEvent, type UploadInput, type UploadResult, type Bank } from './types';
 import { keys } from './query';
 import { todayISO } from '../lib/format';
 
@@ -62,7 +62,7 @@ class CloudApi implements Api {
   async signOut() { await this.auth?.signOut(); return {}; }
   workosUrl() { return '#'; }
   startWorkos(intent: 'signin' | 'signup') { if (intent === 'signup') this.auth?.signUp(); else this.auth?.signIn(); }
-  updateProfile(patch: { name?: string; preferences?: User['preferences'] }) { return m<User>(fn.users.updateProfile, patch); }
+  updateProfile(patch: { name?: string; currency?: string; preferences?: User['preferences'] }) { return m<User>(fn.users.updateProfile, patch); }
   // Devices are managed by WorkOS sessions; there is nothing per-device to list here.
   async sessions() { return []; }
   async revokeSession() {}
@@ -74,6 +74,9 @@ class CloudApi implements Api {
   plaidLinkToken(connectionId?: string) { return a<{ linkToken: string }>(fn.connections.plaidLinkToken, connectionId ? { connectionId } : {}); }
   plaidExchange(publicToken: string, institution: string) { return a<SyncResult>(fn.connections.plaidExchange, { publicToken, institution }); }
   linkSimpleFin(setupToken: string) { return a<SyncResult>(fn.connections.linkSimpleFin, { setupToken }); }
+  uploadStatement(input: UploadInput) { return a<UploadResult>(fn.connections.uploadStatement, input); }
+  async banks(country: string) { return (await a<{ banks: Bank[] }>(fn.connections.ebBanks, { country })).banks; }
+  startBankLink(input: { country: string; bank: string; maxConsentDays?: number; connectionId?: string }) { return a<{ url: string }>(fn.connections.ebStart, input); }
   sync(connectionId: string) { return a<SyncResult>(fn.connections.sync, { connectionId }); }
   async unlink(connectionId: string) { await a(fn.connections.unlink, { connectionId }); }
 
@@ -85,7 +88,7 @@ class CloudApi implements Api {
   async clearAction(itemKey: string) { await m(fn.insights.clearAction, { itemKey }); }
   async addTrial(t: { name: string; endsOn: string; price?: number | null }) { await m(fn.insights.addTrial, t); }
   async removeTrial(id: string) { await m(fn.insights.removeTrial, { id }); }
-  async addManual(s: { name: string; amount: number; cadence: string; nextOn: string }) { await m(fn.insights.addManual, s); }
+  async addManual(s: { name: string; amount: number; cadence: string; nextOn: string; currency?: string | null }) { await m(fn.insights.addManual, s); }
   async removeManual(id: string) { await m(fn.insights.removeManual, { id }); }
 
   createCalendarFeed() { return a<{ url: string }>(fn.users.createCalendarFeed); }

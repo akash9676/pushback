@@ -26,7 +26,7 @@ export default defineSchema({
 
   connections: defineTable({
     userId: v.id('users'),
-    provider: v.union(v.literal('plaid'), v.literal('simplefin'), v.literal('demo')),
+    provider: v.union(v.literal('plaid'), v.literal('simplefin'), v.literal('enablebanking'), v.literal('upload'), v.literal('demo')),
     institution: v.string(),
     status: v.union(v.literal('active'), v.literal('syncing'), v.literal('error'), v.literal('reauth')),
     error: v.optional(v.string()),
@@ -56,6 +56,8 @@ export default defineSchema({
     accountExternalId: v.union(v.string(), v.null()),
     /** "Card name ••1234", denormalized so insights need no join. */
     account: v.union(v.string(), v.null()),
+    /** The account's currency (ISO 4217), denormalized like `account`. */
+    currency: v.optional(v.union(v.string(), v.null())),
     date: v.string(),
     desc: v.string(),
     amount: v.number(),
@@ -89,7 +91,11 @@ export default defineSchema({
     amount: v.number(),
     cadence: v.union(v.literal('weekly'), v.literal('biweekly'), v.literal('monthly'), v.literal('quarterly'), v.literal('semiannual'), v.literal('annual')),
     nextOn: v.string(),
+    currency: v.optional(v.union(v.string(), v.null())),
   }).index('by_user', ['userId']),
+
+  /** ECB reference rates per 1 EUR, refreshed daily. */
+  rates: defineTable({ date: v.string(), rates: v.record(v.string(), v.number()) }),
 
   events: defineTable({
     userId: v.id('users'),

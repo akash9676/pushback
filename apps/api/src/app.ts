@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { workosEnabled, plaidEnabled, billingEnabled, type Env } from './env.js';
+import { workosEnabled, plaidEnabled, billingEnabled, enableBankingEnabled, type Env } from './env.js';
 import type { DB } from './db/index.js';
 import { Vault } from './lib/crypto.js';
 import { HttpError } from './lib/http.js';
@@ -17,6 +17,7 @@ import { WorkOS } from './lib/workos.js';
 import { Stripe } from './lib/stripe.js';
 import { Plaid } from './providers/plaid.js';
 import { SimpleFIN } from './providers/simplefin.js';
+import { EnableBanking } from './providers/enablebanking.js';
 import { authRoutes } from './routes/auth.js';
 import { meRoutes } from './routes/me.js';
 import { connectionRoutes } from './routes/connections.js';
@@ -24,7 +25,8 @@ import { dataRoutes } from './routes/data.js';
 import { billingRoutes, WEBHOOK_PATH } from './routes/billing.js';
 
 export interface Ctx {
-  env: Env; db: DB; sessions: Sessions; vault: Vault; plaid: Plaid | null; simplefin: SimpleFIN; workos: WorkOS | null; stripe: Stripe | null;
+  env: Env; db: DB; sessions: Sessions; vault: Vault; plaid: Plaid | null; simplefin: SimpleFIN; enablebanking: EnableBanking | null;
+  workos: WorkOS | null; stripe: Stripe | null;
   secure: boolean; publicUrl: (req: FastifyRequest) => string;
 }
 
@@ -71,6 +73,11 @@ export async function buildApp(env: Env, db: DB, deps: { stripe?: Stripe } = {})
     plaid: plaidEnabled(env) ? new Plaid({ clientId: env.PLAID_CLIENT_ID, secret: env.PLAID_SECRET, env: env.PLAID_ENV, countryCodes: env.PLAID_COUNTRY_CODES }) : null,
     stripe: deps.stripe ?? (billingEnabled(env) ? new Stripe(env.STRIPE_SECRET_KEY) : null),
     simplefin: new SimpleFIN(env.SIMPLEFIN_ALLOWED_HOSTS),
+    enablebanking: enableBankingEnabled(env) ? new EnableBanking({
+      appId: env.ENABLE_BANKING_APP_ID,
+      privateKey: env.ENABLE_BANKING_PRIVATE_KEY || readFileSync(resolve(env.ENABLE_BANKING_PRIVATE_KEY_FILE), 'utf8'),
+      redirectUrl: env.ENABLE_BANKING_REDIRECT_URL || `${(env.PUBLIC_URL || `http://localhost:${env.PORT}`).replace(/\/$/, '')}/api/connections/enablebanking/callback`,
+    }) : null,
     workos: workosEnabled(env)
       ? new WorkOS(env, env.WORKOS_REDIRECT_URI || `${(env.PUBLIC_URL || `http://localhost:${env.PORT}`).replace(/\/$/, '')}/api/auth/workos/callback`)
       : null,

@@ -47,17 +47,28 @@ export function parseDateParts(str, order = 'MDY') {
   return null;
 }
 
-/** Decide MDY vs DMY by looking at all numeric dates together. */
-export function detectDateOrder(samples) {
-  let firstBig = 0, secondBig = 0;
+/**
+ * Decide MDY vs DMY by looking at all numeric dates together. When every date is ambiguous
+ * (all days ≤ 12), dotted dates (07.11.2026) are European; otherwise use the fallback, which
+ * callers set from the statement's currency (only the US writes month first).
+ */
+export function detectDateOrder(samples, fallback = 'MDY') {
+  let firstBig = 0, secondBig = 0, dots = 0, n = 0;
   for (const raw of samples) {
-    const m = String(raw || '').trim().match(/^(\d{1,2})[-/.](\d{1,2})/);
+    const m = String(raw || '').trim().match(/^(\d{1,2})([-/.])(\d{1,2})/);
     if (!m) continue;
+    n++;
+    if (m[2] === '.') dots++;
     if (+m[1] > 12) firstBig++;
-    if (+m[2] > 12) secondBig++;
+    if (+m[3] > 12) secondBig++;
   }
-  return firstBig > secondBig ? 'DMY' : 'MDY';
+  if (firstBig !== secondBig) return firstBig > secondBig ? 'DMY' : 'MDY';
+  if (n && dots > n / 2) return 'DMY';
+  return fallback;
 }
+
+/** Day-first unless the money looks American. */
+const orderFor = (text) => { const c = guessCurrency(text); return c && c !== 'USD' && c !== 'CAD' ? 'DMY' : 'MDY'; };
 
 /** Parse "$1,234.56", "(12.00)", "-12.00", "12.00-", "1.234,56", "12.00 CR". Returns number or null. */
 export function parseAmount(str) {
@@ -71,7 +82,7 @@ export function parseAmount(str) {
   if (/-$/.test(s)) { neg = true; s = s.slice(0, -1); }
   if (/^[-−–]/.test(s)) { neg = !neg; s = s.slice(1); }
   if (/^\+/.test(s)) s = s.slice(1);
-  s = s.replace(/[$€£¥₹]|USD|EUR|GBP|CAD|AUD|INR/gi, '').trim();
+  s = s.replace(/[$€£¥₹₩₺₪฿₱]|\b[A-Z]{3}\b|\bRs\.?|zł/gi, '').trim();
   if (/^[-−–]/.test(s)) { neg = !neg; s = s.slice(1); }
   if (!/^[\d.,' ]+$/.test(s)) return null;
   // European style 1.234,56 or 12,50
@@ -118,7 +129,21 @@ const H = {
   debit: /^(debit|debits|withdrawal|withdrawals|money out|paid out|debit amount|charges?)$/i,
   credit: /^(credit|credits|deposit|deposits|money in|paid in|credit amount|payments?)$/i,
   type: /^(type|transaction type|details|dr\/cr|debit\/credit|cr\/dr)$/i,
+  currency: /^(currency|ccy|currency code|währung|waehrung|devise|moneda|valuta)$/i,
 };
+
+const SYMBOL_CUR = [[/€/g, 'EUR'], [/£/g, 'GBP'], [/₹|\bRs\.?\s?\d/g, 'INR'], [/¥/g, 'JPY'], [/₩/g, 'KRW'], [/₺/g, 'TRY'], [/₪/g, 'ILS'], [/zł/g, 'PLN'], [/(?:^|[^A-Z])\$/g, 'USD']];
+const CODES = /\b(USD|EUR|GBP|INR|CAD|AUD|NZD|CHF|JPY|SEK|NOK|DKK|PLN|CZK|HUF|RON|SGD|HKD|BRL|MXN|ZAR|TRY|ILS|KRW|CNY|THB|MYR|IDR|PHP|ISK|BGN)\b/g;
+
+/** Guess a statement's currency from symbols and codes in it ("€12,99", "INR 499.00"). Null if unclear. */
+export function guessCurrency(text) {
+  const s = String(text || '').slice(0, 200000);
+  const n = {};
+  for (const [re, cur] of SYMBOL_CUR) { const k = (s.match(re) || []).length; if (k) n[cur] = (n[cur] || 0) + k; }
+  for (const m of s.matchAll(CODES)) n[m[1]] = (n[m[1]] || 0) + 1;
+  const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
+  return best ? best[0] : null;
+}
 
 function findHeader(rows) {
   for (let i = 0; i < Math.min(rows.length, 15); i++) {
@@ -127,7 +152,7 @@ function findHeader(rows) {
     const date = idx(H.date), desc = idx(H.desc), amount = idx(H.amount), debit = idx(H.debit), credit = idx(H.credit);
     if (date >= 0 && (desc >= 0) && (amount >= 0 || debit >= 0)) {
       let type = r.findIndex((c, j) => H.type.test(c.trim()) && j !== desc);
-      return { row: i, date, desc, amount, debit, credit, type };
+      return { row: i, date, desc, amount, debit, credit, type, currency: idx(H.currency) };
     }
   }
   return null;
@@ -152,7 +177,7 @@ function inferColumns(rows) {
   const amount = [...scores].filter((s) => s.j !== date.j).sort((a, b) => b.nums - a.nums)[0];
   const desc = [...scores].filter((s) => s.j !== date.j && s.j !== amount.j).sort((a, b) => b.textLen - a.textLen)[0];
   if (!date || !amount || !desc || date.dates < sample.length * 0.6) return null;
-  return { row: -1, date: date.j, desc: desc.j, amount: amount.j, debit: -1, credit: -1, type: -1 };
+  return { row: -1, date: date.j, desc: desc.j, amount: amount.j, debit: -1, credit: -1, type: -1, currency: -1 };
 }
 
 const INCOME_HINT = /PAYMENT,? THANK|THANK YOU|AUTOPAY PAYMENT|DEPOSIT|PAYROLL|DIRECT DEP|REFUND|INTEREST PAID|TRANSFER FROM|CREDIT\b|CASHBACK|CASH BACK|REWARD/i;
@@ -181,7 +206,9 @@ function finalize(raw, order, warnings, yearHint) {
     if (!y) y = inferYear(p.m, yearHint);
     const day = toDay(y, p.m, p.d);
     if (day === null || r.amount === null || isNaN(r.amount)) continue;
-    txs.push({ day, date: dayToISO(day), desc: r.desc.replace(/\s+/g, ' ').trim(), amount: r.amount });
+    const t = { day, date: dayToISO(day), desc: r.desc.replace(/\s+/g, ' ').trim(), amount: r.amount };
+    if (r.currency) t.currency = r.currency;
+    txs.push(t);
   }
   txs.sort((a, b) => a.day - b.day);
   if (txs.length && raw.length - txs.length > raw.length * 0.2) warnings.push(`${raw.length - txs.length} rows could not be read and were skipped.`);
@@ -202,7 +229,7 @@ export function parseCSVStatement(text) {
   const hdr = findHeader(rows) || inferColumns(rows);
   if (!hdr) return { transactions: [], warnings: ['Could not find date, description and amount columns.'], format: 'csv' };
   const body = rows.slice(hdr.row + 1);
-  const order = detectDateOrder(body.map((r) => r[hdr.date]));
+  const order = detectDateOrder(body.map((r) => r[hdr.date]), orderFor(text));
   const raw = [];
   for (const r of body) {
     const dateStr = r[hdr.date];
@@ -222,7 +249,8 @@ export function parseCSVStatement(text) {
       if (/^(DEBIT|DR|SALE|PURCHASE|WITHDRAWAL|FEE)/.test(t)) { amount = Math.abs(amount); explicit = true; }
       else if (/^(CREDIT|CR|DEPOSIT|PAYMENT|RETURN|REFUND)/.test(t)) { amount = -Math.abs(amount); explicit = true; }
     }
-    raw.push({ dateStr, desc, amount, explicit });
+    const cur = hdr.currency >= 0 ? (r[hdr.currency] || '').trim().toUpperCase() : '';
+    raw.push({ dateStr, desc, amount, explicit, currency: /^[A-Z]{3}$/.test(cur) ? cur : undefined });
   }
   const unsigned = raw.filter((r) => !r.explicit);
   if (unsigned.length) {
@@ -275,24 +303,36 @@ export function parseTextStatement(text, { yearHint } = {}) {
     raw.push({ dateStr: dm[1], desc, amount, explicit: false });
   }
   if (!raw.length) return { transactions: [], warnings: ['No transaction lines found. Each line needs a date, a description and an amount.'], format: 'text' };
-  const order = detectDateOrder(raw.map((r) => r.dateStr));
+  const order = detectDateOrder(raw.map((r) => r.dateStr), orderFor(text));
   const sign = decideSign(raw);
   for (const r of raw) r.amount *= sign;
   return { transactions: finalize(raw, order, warnings, hint), warnings, format: 'text' };
 }
 
-/** Pick the right parser from the content. */
+/**
+ * Pick the right parser from the content. `currency` is the statement's currency when it says so
+ * (a currency column, OFX CURDEF, or symbols like € and ₹), else null; rows may carry their own.
+ */
 export function parseStatement(text, filename = '') {
   const t = String(text || '').replace(/^﻿/, '');
-  const looksCSV = /\.(csv|tsv|txt)$/i.test(filename) && /[,;\t|]/.test(t.split('\n')[0] || '');
-  if (looksCSV || (/^[^\n]*(date|Date|DATE)[^\n]*[,;\t]/.test(t) && !/\.pdf$/i.test(filename))) {
-    const r = parseCSVStatement(t);
+  const pick = () => {
+    if (/<OFX>|<STMTTRN>/i.test(t)) return parseOFX(t);
+    const looksCSV = /\.(csv|tsv|txt)$/i.test(filename) && /[,;\t|]/.test(t.split('\n')[0] || '');
+    if (looksCSV || (/^[^\n]*(date|Date|DATE|Datum|Buchungstag)[^\n]*[,;\t]/.test(t) && !/\.pdf$/i.test(filename))) {
+      const r = parseCSVStatement(t);
+      if (r.transactions.length) return r;
+    }
+    const r = parseTextStatement(t);
     if (r.transactions.length) return r;
-  }
-  const r = parseTextStatement(t);
-  if (r.transactions.length) return r;
-  const c = parseCSVStatement(t);
-  return c.transactions.length ? c : r;
+    const c = parseCSVStatement(t);
+    return c.transactions.length ? c : r;
+  };
+  const r = pick();
+  const ofx = t.match(/<CURDEF>\s*([A-Z]{3})/i);
+  const rows = {};
+  for (const x of r.transactions) if (x.currency) rows[x.currency] = (rows[x.currency] || 0) + 1;
+  const fromRows = Object.entries(rows).sort((a, b) => b[1] - a[1])[0];
+  return { ...r, currency: ofx ? ofx[1].toUpperCase() : fromRows ? fromRows[0] : guessCurrency(t) };
 }
 
 /** Combine several statements (e.g. 6 monthly PDFs), dropping exact duplicates from overlapping exports. */

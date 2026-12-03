@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createApi } from '@backend';
 import type { Api, Action, Insights, Item } from './types';
 import { keys, queryClient } from './query';
+import { setDisplayCurrency } from '../lib/format';
 
 export { keys, queryClient };
 export const IS_DEMO = import.meta.env.MODE === 'demo';
@@ -17,7 +18,12 @@ export const api: Api = createApi();
 
 export const useConfig = () => useQuery({ queryKey: keys.config, queryFn: () => api.config(), staleTime: Infinity });
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api.me(), staleTime: 60_000 });
-export const useInsights = (enabled = true) => useQuery({ queryKey: keys.insights, queryFn: () => api.insights(), enabled });
+export const useInsights = (enabled = true) => {
+  const q = useQuery({ queryKey: keys.insights, queryFn: () => api.insights(), enabled });
+  // Before anything below renders an amount: totals use the person's display currency.
+  setDisplayCurrency(q.data?.currency);
+  return q;
+};
 export const useConnections = () => useQuery({
   queryKey: keys.connections,
   queryFn: () => api.connections(),

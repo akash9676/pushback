@@ -47,6 +47,8 @@ The self-hosted server and the cloud share the analysis engine (`packages/core`)
 | `APP_URL` | where the web app is served, e.g. `https://app.yourdomain.com` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY` | from Stripe (step 3) |
 | `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV=production` | from Plaid (step 4) |
+| `ENABLE_BANKING_APP_ID`, `ENABLE_BANKING_PRIVATE_KEY` | optional: European banks. A multi-user service needs Enable Banking's full production contract; add `CONVEX_SITE_URL/enablebanking/callback` as a redirect URL |
+| `RATES_URL` | optional: exchange-rate source (default: ECB via Frankfurter) |
 | optional | `FREE_CONNECTIONS` (1), `SYNC_HOURS` (6), `PRO_PRICE_MONTHLY_LABEL` ($4), `PRO_PRICE_YEARLY_LABEL` ($36), `ENABLE_DEMO` (true) |
 
 ### 2. WorkOS (sign-in)

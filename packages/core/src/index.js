@@ -6,3 +6,4 @@ export * from './ics.js';
 export * from './banks.js';
 export * from './sample.js';
 export * from './insights.js';
+export * from './money.js';

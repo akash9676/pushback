@@ -26,6 +26,7 @@ function bucket(i: Item): Filter {
 function Row({ item, onOpen, inGroup }: { item: Item; onOpen: () => void; inGroup?: boolean }) {
   const v = item.verification;
   const monthly = item.perYear ? item.perYear / 12 : item.amount;
+  const cur = { currency: item.currency };
   return (
     <button onClick={onOpen} className={cn('group flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-sunken/70 sm:px-5', inGroup && 'pl-6 sm:pl-[68px]')}>
       {!inGroup && <Monogram name={item.manual ? item.name : item.merchant?.name || item.name} />}
@@ -45,8 +46,8 @@ function Row({ item, onOpen, inGroup }: { item: Item; onOpen: () => void; inGrou
         </p>
       </div>
       <div className="shrink-0 text-right">
-        <p className={cn('num text-[14px]', item.status === 'stopped' && 'text-faint')}>{money(item.amount)}</p>
-        <p className="text-[11px] text-faint">{item.cadence && item.cadence.id !== 'monthly' && !item.usage ? `${money(monthly)}/mo` : item.usage ? 'avg /mo' : ''}</p>
+        <p className={cn('num text-[14px]', item.status === 'stopped' && 'text-faint')}>{money(item.amount, cur)}</p>
+        <p className="text-[11px] text-faint">{item.cadence && item.cadence.id !== 'monthly' && !item.usage ? `${money(monthly, cur)}/mo` : item.usage ? 'avg /mo' : ''}</p>
       </div>
       <ChevronRight className="size-4 shrink-0 text-faint transition-transform group-hover:translate-x-0.5" />
     </button>
@@ -83,7 +84,7 @@ export function Subscriptions() {
       if (!by.has(k)) by.set(k, []);
       by.get(k)!.push(i);
     }
-    const arr = [...by.values()].map((items) => ({ items: items.sort((a, b) => (a.seat?.n || 0) - (b.seat?.n || 0)), perYear: items.reduce((n, i) => n + (i.perYear || 0), 0), next: Math.min(...items.map((i) => i.nextDay ?? Infinity)), name: items[0].merchant?.name || items[0].name }));
+    const arr = [...by.values()].map((items) => ({ items: items.sort((a, b) => (a.seat?.n || 0) - (b.seat?.n || 0)), perYear: items.reduce((n, i) => n + (i.inDisplay?.perYear ?? i.perYear ?? 0), 0), next: Math.min(...items.map((i) => i.nextDay ?? Infinity)), name: items[0].merchant?.name || items[0].name }));
     arr.sort((a, b) => sort === 'cost' ? b.perYear - a.perYear : sort === 'next' ? a.next - b.next : a.name.localeCompare(b.name));
     return arr;
   }, [all, filter, dq, sort]);
@@ -166,7 +167,7 @@ export function Subscriptions() {
               <div key={o.id} className="flex items-center gap-3.5 px-4 py-3 sm:px-5">
                 <Monogram name={o.name} size={32} />
                 <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{o.name}</p><p className="text-[12px] text-muted">{shortDate(o.date)}{o.likelyAnnual ? ' · probably yearly' : ''}</p></div>
-                <span className="num text-sm">{money(o.amount)}</span>
+                <span className="num text-sm">{money(o.amount, { currency: o.currency })}</span>
                 {o.merchant?.url && <a href={o.merchant.url} target="_blank" rel="noreferrer" className="text-[12px] text-muted underline-offset-2 hover:text-ink hover:underline">Check</a>}
               </div>
             ))}

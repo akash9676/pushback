@@ -40,6 +40,18 @@ const schema = z.object({
   WORKOS_REDIRECT_URI: z.string().url().optional(),
   /** Built-in email + password sign-in (works fully offline). */
   PASSWORD_LOGIN: bool.default(true),
+  /**
+   * Enable Banking (Europe: ~2,500 banks in 29 countries via PSD2). Free for your own accounts:
+   * create an application at enablebanking.com, link your accounts in its control panel, and set
+   * the application id and its private key (PEM; literal \n, base64, or a file path all work).
+   */
+  ENABLE_BANKING_APP_ID: z.string().default(''),
+  ENABLE_BANKING_PRIVATE_KEY: z.string().default(''),
+  ENABLE_BANKING_PRIVATE_KEY_FILE: z.string().default(''),
+  /** Defaults to PUBLIC_URL + /api/connections/enablebanking/callback. Must be allowed in the application. */
+  ENABLE_BANKING_REDIRECT_URL: z.string().url().optional(),
+  /** Daily exchange rates (ECB, via Frankfurter: free, no key). Empty = use the built-in rates. */
+  RATES_URL: z.string().default('https://api.frankfurter.dev/v1/latest?base=EUR'),
   /** Hosts a SimpleFIN setup token may point at. The server calls this URL, so it is allowlisted. */
   SIMPLEFIN_ALLOWED_HOSTS: z.string().default('bridge.simplefin.org,beta-bridge.simplefin.org'),
   /**
@@ -77,5 +89,6 @@ export function loadEnv(overrides: Record<string, string | undefined> = {}): Env
 
 export const workosEnabled = (env: Env) => !!(env.WORKOS_CLIENT_ID && env.WORKOS_API_KEY);
 export const plaidEnabled = (env: Env) => !!(env.PLAID_CLIENT_ID && env.PLAID_SECRET);
+export const enableBankingEnabled = (env: Env) => !!(env.ENABLE_BANKING_APP_ID && (env.ENABLE_BANKING_PRIVATE_KEY || env.ENABLE_BANKING_PRIVATE_KEY_FILE));
 /** Billing on = this is a paid hosted instance. Off (the default) = self-hosted, everything unlocked. */
 export const billingEnabled = (env: Env) => !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_MONTHLY);

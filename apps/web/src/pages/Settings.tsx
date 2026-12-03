@@ -7,6 +7,7 @@ import { ApiError, type SessionInfo } from '../api/types';
 import { Badge, Button, Card, Dialog, Field, Input, Skeleton, useToast } from '../components/ui';
 import { Page, ThemeToggle } from '../components/Shell';
 import { ago } from '../lib/format';
+import { DISPLAY_OPTIONS } from '../lib/currency';
 import { PlanPanel } from '../components/Plan';
 import { Select } from '../components/Select';
 
@@ -56,6 +57,7 @@ export function Settings() {
   const activity = useQuery({ queryKey: keys.activity, queryFn: () => api.activity() });
   const revoke = useAct((id: string) => api.revokeSession(id), [keys.sessions]);
   const revokeOthers = useAct(() => api.revokeOtherSessions(), [keys.sessions, keys.activity]);
+  const currency = useAct((c: string) => api.updateProfile({ currency: c }), [keys.me, keys.insights]);
 
   const [pw, setPw] = useState({ current: '', next: '' });
   const [pwError, setPwError] = useState<string | null>(null);
@@ -128,6 +130,14 @@ export function Settings() {
             <p className="text-[12px] text-muted">Credit cards give you dispute rights under the Fair Credit Billing Act. Debit cards use Regulation E stop-payment and error rules. Letters change accordingly.</p>
             <Button type="submit" variant="primary" loading={profile.isPending}>Save profile</Button>
           </form>
+        </Section>
+
+        <Section title="Currency" desc="Banks in different countries keep their own currencies. Totals are converted into this one with the European Central Bank’s daily rates.">
+          <div className="max-w-sm">
+            <Select label="Show totals in" value={/^[A-Z]{3}$/.test(me.currency) ? me.currency : 'auto'}
+              onChange={(c) => currency.mutate(c, { onSuccess: () => toast({ tone: 'ok', text: c === 'auto' ? 'Totals follow your charges' : `Totals now in ${c}` }), onError: (err) => toast({ tone: 'error', text: (err as Error).message }) })}
+              options={DISPLAY_OPTIONS} />
+          </div>
         </Section>
 
         <Section title="Appearance">

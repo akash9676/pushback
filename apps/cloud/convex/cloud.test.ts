@@ -129,4 +129,40 @@ describe('Pushback Cloud (Convex)', () => {
     const left = await t.run(async (ctx) => (await ctx.db.query('transactions').collect()).length + (await ctx.db.query('events').collect()).length);
     expect(left).toBe(0);
   });
+
+  test('statements from several countries: own currencies, totals in the chosen one, no plan slot used', async () => {
+    const { t, as } = setup();
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test'); vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec'); vi.stubEnv('STRIPE_PRICE_MONTHLY', 'price');
+    await t.mutation(internal.users.upsert, { workosId: 'user_w', email: 'w@example.com', name: '' });
+    const a = as('user_w');
+    await t.mutation(internal.rates.store, { date: '2026-12-02', rates: { EUR: 1, USD: 1.1, INR: 100 } });
+    const ago = (n: number, day: number) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - n); d.setUTCDate(day); return d.toISOString().slice(0, 10); };
+    const de = ['Buchungstag;Beschreibung;Betrag', ...[1, 2, 3, 4].map((i) => `${ago(i, 7).split('-').reverse().join('.')};SPOTIFY AB;-10,99 €`)].join('\n');
+    const r1 = await a.action(api.connections.uploadStatement, { text: de, filename: 'umsaetze.csv', name: 'Sparkasse' });
+    expect(r1.currency).toBe('EUR');
+    const inr = [1, 2, 3, 4].map((i) => `${ago(i, 20)} NETFLIX ENTERTAINMENT SERVICES INDIA Rs. 649.00`).join('\n');
+    const r2 = await a.action(api.connections.uploadStatement, { text: inr, filename: 'hdfc.txt', name: 'HDFC' });
+    expect(r2.currency).toBe('INR');
+    // Free plan: one bank slot, but uploads don't use it.
+    const r3 = await a.action(api.connections.uploadStatement, { text: ['Date,Description,Amount', ...[1, 2, 3].map((i) => `${ago(i, 3)},CHATGPT SUBSCRIPTION,20.00`)].join('\n'), filename: 'chase.csv', name: 'Chase', currency: 'USD' });
+    expect(r3.added).toBe(3);
+    await a.mutation(api.insights.addManual, { name: 'Deutschlandticket', amount: 58, cadence: 'monthly', nextOn: ago(-1, 1), currency: 'EUR' });
+    await a.mutation(api.users.updateProfile, { currency: 'EUR' });
+    const ins = await a.query(api.insights.get, { today });
+    expect(ins.currency).toBe('EUR');
+    expect([...ins.currencies].sort()).toEqual(['EUR', 'INR', 'USD']);
+    const cur = Object.fromEntries(ins.subscriptions.map((s: any) => [s.merchant?.id ?? s.name, s.currency]));
+    expect(cur).toMatchObject({ spotify: 'EUR', netflix: 'INR', chatgpt: 'USD' });
+    const expected = 10.99 * 12 + (649 * 12) / 100 + (20 * 12) / 1.1 + 58 * 12;
+    expect(Math.abs(ins.totals.perYear - expected)).toBeLessThan(0.05);
+    expect(ins.rates).toEqual({ date: '2026-12-02', approximate: false });
+    const conns = await a.query(api.connections.list, {});
+    expect(conns.every((c: any) => c.provider === 'upload')).toBe(true);
+    expect(conns.find((c: any) => c.institution === 'HDFC')!.accounts[0].currency).toBe('INR');
+    await expect(a.mutation(api.users.updateProfile, { currency: 'euro' })).rejects.toThrow(/currency/);
+    // European bank linking is off until the keys are set.
+    const cfg = await t.query(api.config.get, {});
+    expect(cfg.providers.enablebanking).toBe(false);
+    await expect(a.action(api.connections.ebBanks, { country: 'DE' })).rejects.toThrow(/not available/);
+  });
 });

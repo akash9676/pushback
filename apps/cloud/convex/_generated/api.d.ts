@@ -15,6 +15,7 @@ import type * as crons from "../crons.js";
 import type * as http from "../http.js";
 import type * as insights from "../insights.js";
 import type * as lib from "../lib.js";
+import type * as rates from "../rates.js";
 import type * as users from "../users.js";
 
 import type {
@@ -31,6 +32,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   insights: typeof insights;
   lib: typeof lib;
+  rates: typeof rates;
   users: typeof users;
 }>;
 

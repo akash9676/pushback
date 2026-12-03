@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 import { action, internalAction, internalMutation, internalQuery, query, type ActionCtx } from './_generated/server';
+import { parseStatement, normCurrency } from '@pushback/core';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { accountLabel, connectionLimit, fail, isPro, open, requireUser, seal } from './lib';
@@ -7,10 +8,18 @@ import { logEvent } from './users';
 import { Plaid } from '../../api/src/providers/plaid';
 import { SimpleFIN } from '../../api/src/providers/simplefin';
 import { demoSync } from '../../api/src/providers/demo';
-import { ProviderError, type SyncResult } from '../../api/src/providers/types';
+import { EnableBanking, type Bank, type EBSecret } from '../../api/src/providers/enablebanking';
+import { ProviderError, type SyncResult, type ProviderTx } from '../../api/src/providers/types';
 
 const plaid = () => (process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET
   ? new Plaid({ clientId: process.env.PLAID_CLIENT_ID, secret: process.env.PLAID_SECRET, env: process.env.PLAID_ENV === 'production' ? 'production' : 'sandbox', countryCodes: process.env.PLAID_COUNTRY_CODES || 'US,CA' })
+  : null);
+/** Enable Banking: European banks over PSD2. The bank sends people back to our HTTP callback. */
+const enablebanking = () => (process.env.ENABLE_BANKING_APP_ID && process.env.ENABLE_BANKING_PRIVATE_KEY
+  ? new EnableBanking({
+    appId: process.env.ENABLE_BANKING_APP_ID, privateKey: process.env.ENABLE_BANKING_PRIVATE_KEY,
+    redirectUrl: process.env.ENABLE_BANKING_REDIRECT_URL || `${process.env.CONVEX_SITE_URL}/enablebanking/callback`,
+  })
   : null);
 const simplefin = () => new SimpleFIN(process.env.SIMPLEFIN_ALLOWED_HOSTS || 'bridge.simplefin.org,beta-bridge.simplefin.org');
 const providerFail = (e: unknown): never => {
@@ -40,16 +49,22 @@ export const secretsFor = internalQuery({ args: { userId: v.id('users') }, handl
   ctx.db.query('connections').withIndex('by_user', (q) => q.eq('userId', a.userId)).collect() });
 
 // ── Creating connections (plan limits apply to real banks only) ───────────────
+const providerV = v.union(v.literal('plaid'), v.literal('simplefin'), v.literal('enablebanking'), v.literal('upload'), v.literal('demo'));
+/** Demo Bank and uploaded statements cost nothing to run, so they never count toward the plan limit. */
+const counts = (c: Doc<'connections'>) => c.provider !== 'demo' && c.provider !== 'upload';
 export const create = internalMutation({
-  args: { provider: v.union(v.literal('plaid'), v.literal('simplefin'), v.literal('demo')), institution: v.string(), secret: v.optional(v.string()) },
+  args: { provider: providerV, institution: v.string(), secret: v.optional(v.string()), userId: v.optional(v.id('users')) },
   handler: async (ctx, a) => {
-    const u = await requireUser(ctx);
+    // userId is only passed by the bank callback, which has no session (the sealed state vouches for it).
+    const u = a.userId ? (await ctx.db.get(a.userId)) ?? fail(404, 'Account not found.') : await requireUser(ctx);
     const conns = await ctx.db.query('connections').withIndex('by_user', (q) => q.eq('userId', u._id)).collect();
     if (a.provider === 'demo') {
       if (conns.some((c) => c.provider === 'demo')) fail(400, 'Demo Bank is already linked.');
+    } else if (a.provider === 'upload') {
+      if (conns.filter((c) => c.provider === 'upload').length >= 50) fail(400, 'You can add up to 50 uploaded accounts.');
     } else {
       const limit = connectionLimit(u);
-      if (conns.filter((c) => c.provider !== 'demo').length >= limit) {
+      if (conns.filter(counts).length >= limit) {
         if (!isPro(u)) fail(402, `The free plan includes ${limit} bank connection${limit === 1 ? '' : 's'}. Pro links up to 25.`, 'plan_limit');
         fail(400, `You can link up to ${limit} connections.`);
       }
@@ -64,12 +79,117 @@ export const canAdd = internalQuery({ args: {}, handler: async (ctx) => {
   const u = await requireUser(ctx);
   const conns = await ctx.db.query('connections').withIndex('by_user', (q) => q.eq('userId', u._id)).collect();
   const limit = connectionLimit(u);
-  if (conns.filter((c) => c.provider !== 'demo').length >= limit) {
+  if (conns.filter(counts).length >= limit) {
     if (!isPro(u)) fail(402, `The free plan includes ${limit} bank connection${limit === 1 ? '' : 's'}. Pro links up to 25.`, 'plan_limit');
     fail(400, `You can link up to ${limit} connections.`);
   }
   return u._id;
 } });
+
+// ── Statement upload: any bank, any country, any currency ─────────────────────
+/** Stable ids for statement rows: the same charge in two overlapping exports is stored once. */
+function rowIds(txs: { date: string; amount: number; desc: string }[]) {
+  const seen = new Map<string, number>();
+  return txs.map((t) => {
+    const base = `${t.date}|${t.amount.toFixed(2)}|${t.desc.toUpperCase().replace(/\s+/g, ' ')}`;
+    const n = (seen.get(base) || 0) + 1;
+    seen.set(base, n);
+    let h = 0x811c9dc5;
+    for (let i = 0; i < base.length; i++) { h ^= base.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return `s${h.toString(36)}${base.length.toString(36)}-${n}`;
+  });
+}
+
+export const uploadStatement = action({
+  args: { text: v.string(), filename: v.string(), name: v.string(), currency: v.optional(v.string()), connectionId: v.optional(v.id('connections')) },
+  handler: async (ctx, a): Promise<{ id: Id<'connections'>; ok: true; added: number; currency: string; from: string; to: string; warnings: string[] }> => {
+    const name = a.name.trim();
+    if (!name || name.length > 80) fail(400, 'Name this account (up to 80 characters).');
+    if (a.text.length < 10 || a.text.length > 6_000_000) fail(400, 'That file is empty or too big (6 MB at most).');
+    if (a.currency && !/^[A-Z]{3}$/.test(a.currency)) fail(400, 'Pick a currency.');
+    const parsed = parseStatement(a.text, a.filename.slice(0, 200));
+    if (!parsed.transactions.length) fail(400, parsed.warnings?.[0] || 'No transactions found in that file. Try the CSV export from your bank.');
+    const me: Doc<'users'> = await ctx.runQuery(internal.users.viewer, {});
+    const currency = normCurrency(a.currency) || parsed.currency || normCurrency(me.currency) || 'USD';
+    let id: Id<'connections'>;
+    if (a.connectionId) {
+      const c: Doc<'connections'> = await ctx.runQuery(internal.connections.owned, { connectionId: a.connectionId });
+      if (c.provider !== 'upload') fail(400, 'Statements can only be added to an uploaded account.');
+      id = c._id;
+    } else id = await ctx.runMutation(internal.connections.create, { provider: 'upload', institution: name });
+    const ids = rowIds(parsed.transactions);
+    const accts = new Map<string, { externalId: string; name: string; mask: null; type: null; currency: string; balance: null }>();
+    const rows: ProviderTx[] = parsed.transactions.map((t, i) => {
+      const c = normCurrency(t.currency) || currency;
+      const ext = c === currency ? 'statement' : `statement-${c}`;
+      if (!accts.has(ext)) accts.set(ext, { externalId: ext, name, mask: null, type: null, currency: c, balance: null });
+      return { externalId: ids[i], accountExternalId: ext, postedOn: t.date, description: t.desc.slice(0, 300), amount: Math.round(t.amount * 100) / 100, pending: false };
+    });
+    if (accts.size > 1) for (const x of accts.values()) x.name = `${name} (${x.currency})`;
+    await ctx.runMutation(internal.connections.applyAccounts, { connectionId: id, accounts: [...accts.values()], removed: [] });
+    for (let i = 0; i < rows.length; i += CHUNK) await ctx.runMutation(internal.connections.upsertTransactions, { connectionId: id, rows: rows.slice(i, i + CHUNK) });
+    await ctx.runMutation(internal.connections.finish, { connectionId: id });
+    const dates = parsed.transactions.map((t) => t.date).sort();
+    return { id, ok: true, added: rows.length, currency, from: dates[0], to: dates[dates.length - 1], warnings: parsed.warnings ?? [] };
+  },
+});
+
+// ── Enable Banking (Europe) ────────────────────────────────────────────────────
+const ebOrFail = () => enablebanking() ?? fail(403, 'Linking European banks is not available yet. Upload a statement instead (CSV from your online banking).', 'forbidden');
+
+export const ebBanks = action({ args: { country: v.string() }, handler: async (ctx, a): Promise<{ banks: Bank[] }> => {
+  await ctx.runQuery(internal.users.viewer, {});
+  if (!/^[A-Za-z]{2}$/.test(a.country)) fail(400, 'Pick a country.');
+  return { banks: await ebOrFail().banks(a.country).catch(providerFail) };
+} });
+
+export const ebStart = action({
+  args: { country: v.string(), bank: v.string(), maxConsentDays: v.optional(v.number()), connectionId: v.optional(v.id('connections')) },
+  handler: async (ctx, a): Promise<{ url: string }> => {
+    if (!/^[A-Za-z]{2}$/.test(a.country) || !a.bank || a.bank.length > 200) fail(400, 'Pick a country and a bank.');
+    const eb = ebOrFail();
+    let userId: Id<'users'>;
+    if (a.connectionId) {
+      const c: Doc<'connections'> = await ctx.runQuery(internal.connections.owned, { connectionId: a.connectionId });
+      if (c.provider !== 'enablebanking') fail(400, 'Not a European bank connection.');
+      userId = c.userId;
+    } else userId = await ctx.runQuery(internal.connections.canAdd, {});
+    // The state travels through the bank and back; sealed so nobody can forge or read it.
+    const state = await seal(JSON.stringify({ u: userId, c: a.connectionId ?? null, exp: Date.now() + 30 * 60_000 }));
+    return eb.start({ bank: a.bank, country: a.country, state, maxConsentDays: a.maxConsentDays }).catch(providerFail);
+  },
+});
+
+/** Called by the HTTP callback after the bank login. Returns the bank's name, or throws a message for the person. */
+export const ebFinish = internalAction({ args: { code: v.string(), state: v.string() }, handler: async (ctx, a): Promise<string> => {
+  let st: { u: Id<'users'>; c: Id<'connections'> | null; exp: number };
+  try { st = JSON.parse(await open(a.state)); } catch { throw new ProviderError('That bank link was not started here. Try again.'); }
+  if (st.exp < Date.now()) throw new ProviderError('The bank link took too long. Try again.');
+  const secret: EBSecret = await ebOrFail().authorize(a.code);
+  const institution = secret.bank.name || 'Bank';
+  const sealed = await seal(JSON.stringify(secret));
+  let id: Id<'connections'>;
+  if (st.c) {
+    await ctx.runMutation(internal.connections.relink, { connectionId: st.c, userId: st.u, secret: sealed, institution });
+    id = st.c;
+  } else {
+    id = await ctx.runMutation(internal.connections.create, { provider: 'enablebanking', institution, secret: sealed, userId: st.u });
+  }
+  const r = await runSync(ctx, id);
+  if (!r.ok) throw new ProviderError(r.error || 'Linked, but the first sync failed. It will retry.');
+  return institution;
+} });
+
+/** A fresh consent for an existing connection: new account ids, so the next sync re-reads everything. */
+export const relink = internalMutation({
+  args: { connectionId: v.id('connections'), userId: v.id('users'), secret: v.string(), institution: v.string() },
+  handler: async (ctx, a) => {
+    const c = await ctx.db.get(a.connectionId);
+    if (!c || c.userId !== a.userId) fail(404, 'Connection not found.', 'not_found');
+    await ctx.db.patch(a.connectionId, { secret: a.secret, status: 'active', error: undefined, cursor: undefined, institution: a.institution });
+    for (const ac of await ctx.db.query('accounts').withIndex('by_connection', (q) => q.eq('connectionId', a.connectionId)).collect()) await ctx.db.delete(ac._id);
+  },
+});
 
 export const linkDemo = action({ args: {}, handler: async (ctx): Promise<SyncOut> => {
   if (process.env.ENABLE_DEMO === 'false') fail(403, 'Demo Bank is turned off.', 'forbidden');
@@ -114,6 +234,10 @@ export const unlink = action({ args: { connectionId: v.id('connections') }, hand
   const c: Doc<'connections'> = await ctx.runQuery(internal.connections.owned, a);
   const p = plaid();
   if (c.provider === 'plaid' && c.secret && p) await p.remove(await open(c.secret));
+  const eb = enablebanking();
+  if (c.provider === 'enablebanking' && c.secret && eb) {
+    try { await eb.remove((JSON.parse(await open(c.secret)) as EBSecret).sessionId); } catch { /* best effort: consent expires anyway */ }
+  }
   while (!(await ctx.runMutation(internal.connections.purge, { connectionId: c._id }))) { /* batches */ }
 } });
 
@@ -139,10 +263,18 @@ async function runSync(ctx: ActionCtx, connectionId: Id<'connections'>): Promise
   if (!conn) return { ok: true, skipped: true };
   try {
     let r: SyncResult;
+    if (conn.provider === 'upload') {
+      // Nothing to fetch: statements arrive by upload.
+      await ctx.runMutation(internal.connections.finish, { connectionId });
+      return { ok: true, added: 0 };
+    }
     if (conn.provider === 'demo') r = demoSync();
     else if (conn.provider === 'plaid') {
       const p = plaid() ?? (() => { throw new ProviderError('Plaid is not configured.'); })();
       r = await p.sync(await open(conn.secret!), conn.cursor ?? null);
+    } else if (conn.provider === 'enablebanking') {
+      const eb = enablebanking() ?? (() => { throw new ProviderError('European bank linking is not configured.'); })();
+      r = await eb.sync(JSON.parse(await open(conn.secret!)) as EBSecret, conn.cursor ?? null);
     } else r = await simplefin().sync(await open(conn.secret!), conn.cursor ?? null);
 
     await ctx.runMutation(internal.connections.applyAccounts, { connectionId, accounts: r.accounts, removed: r.removed });
@@ -197,10 +329,12 @@ export const upsertTransactions = internalMutation({
     const c = (await ctx.db.get(a.connectionId))!;
     const accts = await ctx.db.query('accounts').withIndex('by_connection', (q) => q.eq('connectionId', c._id)).collect();
     const label = new Map(accts.map((x) => [x.externalId, accountLabel(x)]));
+    const cur = new Map(accts.map((x) => [x.externalId, x.currency]));
     for (const t of a.rows) {
       const doc = {
         userId: c.userId, connectionId: c._id, externalId: t.externalId, accountExternalId: t.accountExternalId,
         account: t.accountExternalId ? label.get(t.accountExternalId) ?? null : null,
+        currency: t.accountExternalId ? cur.get(t.accountExternalId) ?? null : null,
         date: t.postedOn, desc: t.description, amount: t.amount, pending: t.pending,
       };
       const ex = await ctx.db.query('transactions').withIndex('by_connection', (q) => q.eq('connectionId', c._id).eq('externalId', t.externalId)).unique();
@@ -236,7 +370,9 @@ export const due = internalQuery({ args: { hours: v.number() }, handler: async (
   for (const u of pros) {
     const conns: Doc<'connections'>[] = await ctx.db.query('connections').withIndex('by_user', (q) => q.eq('userId', u._id)).collect();
     for (const c of conns) {
-      if (c.provider !== 'demo' && (c.status === 'active' || c.status === 'error') && (c.lastSyncedAt ?? 0) < cutoff) out.push(c._id);
+      // PSD2 banks allow about 4 reads a day without the person present, so European banks wait longer.
+      const due = c.provider === 'enablebanking' ? Math.min(cutoff, Date.now() - 8 * 3_600_000) : cutoff;
+      if (c.provider !== 'demo' && c.provider !== 'upload' && (c.status === 'active' || c.status === 'error') && (c.lastSyncedAt ?? 0) < due) out.push(c._id);
       if (out.length >= 25) return out;
     }
   }

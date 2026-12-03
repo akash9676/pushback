@@ -33,6 +33,27 @@ http.route({
   }),
 });
 
+// European banks (Enable Banking) send people back here after they log in at their bank.
+http.route({
+  path: '/enablebanking/callback',
+  method: 'GET',
+  handler: httpAction(async (ctx, req) => {
+    const q = new URL(req.url).searchParams;
+    const app = (process.env.APP_URL || '').replace(/\/$/, '');
+    const back = (params: Record<string, string>) => new Response(null, { status: 302, headers: { location: `${app}/#/accounts?${new URLSearchParams(params)}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+    if (q.get('error')) return back({ bank_error: (q.get('error_description') || q.get('error') || '').slice(0, 200) });
+    const code = q.get('code'), state = q.get('state');
+    if (!code || !state) return back({ bank_error: 'The bank did not send a permission code. Try again.' });
+    try {
+      const institution = await ctx.runAction(internal.connections.ebFinish, { code, state });
+      return back({ linked: institution });
+    } catch (err) {
+      const msg = err instanceof Error && err.message && !/Uncaught|Server Error/i.test(err.message) ? err.message : 'Could not finish linking. Try again.';
+      return back({ bank_error: msg.slice(0, 200) });
+    }
+  }),
+});
+
 // Private calendar feed: subscribe from Google/Apple/Outlook.
 http.route({
   pathPrefix: '/cal/',

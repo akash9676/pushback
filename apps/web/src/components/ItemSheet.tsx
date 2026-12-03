@@ -5,7 +5,7 @@ import { ArrowUpRight, CircleCheck, Clock, Copy, Mail, TriangleAlert, Check, Und
 import { buildLetter, LETTERS, type LetterKind } from '@pushback/core';
 import { api, keys, useAct, useInsights, useItemAction, useMe } from '../api';
 import type { Item } from '../api/types';
-import { money, shortDate, longDate, todayISO, ordinal } from '../lib/format';
+import { money, shortDate, longDate, todayISO, ordinal, displayCurrency } from '../lib/format';
 import { cn } from '../lib/cn';
 import { Badge, Button, Input, Monogram, Sheet, Tabs, useToast, ease } from './ui';
 import { Select } from './Select';
@@ -48,7 +48,7 @@ function History({ item }: { item: Item }) {
     <div>
       <div className="mb-2 flex items-baseline justify-between text-[12px] text-muted">
         <span>{hover !== null ? shortDate(h.date) : `Last ${charges.length} charges`}</span>
-        <span className="num text-ink">{money(h.amount)}</span>
+        <span className="num text-ink">{money(h.amount, { currency: item.currency })}</span>
       </div>
       <div className="flex h-24 items-end gap-[3px]" onMouseLeave={() => setHover(null)}>
         {charges.map((c, i) => {
@@ -57,7 +57,7 @@ function History({ item }: { item: Item }) {
           return (
             <m.button
               key={c.date + i}
-              aria-label={`${shortDate(c.date)}: ${money(c.amount)}`}
+              aria-label={`${shortDate(c.date)}: ${money(c.amount, { currency: item.currency })}`}
               onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)}
               initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.5, ease, delay: i * 0.02 }}
               style={{ height: `${Math.max(6, (c.amount / max) * 100)}%`, transformOrigin: 'bottom' }}
@@ -79,8 +79,8 @@ function VerificationBanner({ item }: { item: Item }) {
       <div className="flex gap-3 rounded-xl bg-neg-bg p-4 text-neg">
         <TriangleAlert className="mt-0.5 size-4 shrink-0" />
         <div className="text-sm">
-          <p className="font-medium">Charged {money(v.amount)} after you cancelled</p>
-          <p className="mt-0.5 opacity-90">{v.charges.map((c) => `${shortDate(c.date)} (${money(c.amount)})`).join(', ')}. You cancelled on {longDate(item.action.cancelledOn)}. Send the dispute letter below.</p>
+          <p className="font-medium">Charged {money(v.amount, { currency: item.currency })} after you cancelled</p>
+          <p className="mt-0.5 opacity-90">{v.charges.map((c) => `${shortDate(c.date)} (${money(c.amount, { currency: item.currency })})`).join(', ')}. You cancelled on {longDate(item.action.cancelledOn)}. Send the dispute letter below.</p>
         </div>
       </div>
     );
@@ -247,7 +247,8 @@ export function ItemDetail({ item, onClose }: { item: Item; onClose: () => void 
           </div>
         </div>
         <div className="mt-5 flex flex-wrap items-baseline gap-x-3 gap-y-2">
-          <span className="num text-[34px] font-semibold tracking-tight">{money(item.amount)}</span>
+          <span className="num text-[34px] font-semibold tracking-tight">{money(item.amount, { currency: item.currency })}</span>
+          {item.currency !== displayCurrency() && item.inDisplay && <span className="num text-[13px] text-muted">≈ {money(item.inDisplay.amount)}</span>}
           <span className="text-sm text-muted">{item.usage ? 'a month on average' : item.cadence ? item.cadence.label.toLowerCase() : ''}</span>
           <span className="flex flex-wrap gap-1.5">
             {statusBadge}
@@ -264,16 +265,16 @@ export function ItemDetail({ item, onClose }: { item: Item; onClose: () => void 
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Fact label="Next charge" value={item.nextDate && !(v && v.state !== 'charged-after-cancel') ? shortDate(item.nextDate) : '—'} />
-          <Fact label="Per year" value={money(item.perYear)} />
-          {item.manual ? <Fact label="Per month" value={money((item.perYear ?? 0) / 12)} /> : <Fact label="Paid so far" value={money(item.total, { cents: false })} />}
+          <Fact label="Per year" value={money(item.perYear, { currency: item.currency })} />
+          {item.manual ? <Fact label="Per month" value={money((item.perYear ?? 0) / 12, { currency: item.currency })} /> : <Fact label="Paid so far" value={money(item.total, { cents: false, currency: item.currency })} />}
           <Fact label={item.billingDay ? 'Bills on the' : 'Charges'} value={item.billingDay ? ordinal(item.billingDay) : String(item.count)} />
         </div>
         {item.account && <p className="-mt-4 text-[12px] text-muted">Charged to {item.account} · since {shortDate(item.firstDate)}</p>}
 
         {item.hikes.map((h) => (
           <div key={h.date} className="flex items-center justify-between rounded-xl bg-warn-bg px-4 py-3 text-sm text-warn">
-            <span>Went from <span className="num">{money(h.from)}</span> to <span className="num">{money(h.to)}</span> on {shortDate(h.date)}</span>
-            <span className="num font-medium">+{money((h.to - h.from) * (item.cadence?.perYear || 12), { cents: false })}/yr</span>
+            <span>Went from <span className="num">{money(h.from, { currency: item.currency })}</span> to <span className="num">{money(h.to, { currency: item.currency })}</span> on {shortDate(h.date)}</span>
+            <span className="num font-medium">+{money((h.to - h.from) * (item.cadence?.perYear || 12), { cents: false, currency: item.currency })}/yr</span>
           </div>
         ))}
 
