@@ -4,6 +4,7 @@ import type { DB } from '../db/index.js';
 import { accounts, connections, transactions } from '../db/schema.js';
 import type { Vault } from '../lib/crypto.js';
 import { audit } from '../lib/audit.js';
+import { forgetAnalysis } from '../lib/analysis-cache.js';
 import type { Plaid } from '../providers/plaid.js';
 import type { SimpleFIN } from '../providers/simplefin.js';
 import { demoSync } from '../providers/demo.js';
@@ -32,6 +33,7 @@ export async function syncConnection(db: DB, p: Providers, conn: Connection, log
       return { ok: true };
     }
     await store(db, conn, result);
+    forgetAnalysis(conn.userId);
     await db.update(connections).set({
       status: 'active', error: null, cursor: result.cursor, lastSyncedAt: new Date(),
       ...(result.institution && !conn.institution ? { institution: result.institution } : {}),

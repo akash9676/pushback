@@ -96,7 +96,9 @@ export interface Insights {
   warnings: string[];
 }
 
-export function buildInsights(input: { transactions: RawTransaction[]; actions?: Action[]; trials?: Omit<Trial, 'daysLeft'>[]; today?: number; lastSyncedAt?: string | null }): Insights;
+export interface PreparedAnalysis { today: number; dataEnd: number; analysis: unknown }
+export function analyzeTransactions(transactions: RawTransaction[], today?: number): PreparedAnalysis;
+export function buildInsights(input: { transactions: RawTransaction[]; actions?: Action[]; trials?: Omit<Trial, 'daysLeft'>[]; today?: number; lastSyncedAt?: string | null; prepared?: PreparedAnalysis | null }): Insights;
 export function calendarEvents(insights: Insights): { uid: string; day: number; title: string; description: string; alarmDaysBefore?: number }[];
 export function verifyCancellation(item: Item, cancelDay: number, dataEnd: number): Verification;
 

@@ -1,10 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, Landmark, Search, TrendingUp, ChevronRight } from 'lucide-react';
 import { useConnections, useInsights } from '../api';
 import type { Item } from '../api/types';
-import { Badge, Button, Card, Empty, Input, Monogram, Skeleton, Tabs, ease } from '../components/ui';
+import { Badge, Button, Card, Empty, Input, Monogram, Skeleton, Tabs } from '../components/ui';
 import { Page } from '../components/Shell';
 import { subtitle } from '../components/ItemSheet';
 import { money, shortDate } from '../lib/format';
@@ -57,6 +56,8 @@ export function Subscriptions() {
   const { data: conns } = useConnections();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState('');
+  // Typing stays responsive: filtering the list renders at lower priority than the keystroke.
+  const dq = useDeferredValue(q);
   const [sort, setSort] = useState<Sort>('cost');
   const filter = (params.get('f') as Filter) || 'active';
   const setFilter = (f: Filter) => { const p = new URLSearchParams(params); p.set('f', f); setParams(p, { replace: true }); };
@@ -71,7 +72,7 @@ export function Subscriptions() {
 
   // Group parallel seats of one service so "Claude × 2" reads as one block.
   const groups = useMemo(() => {
-    const term = q.trim().toLowerCase();
+    const term = dq.trim().toLowerCase();
     const list = all.filter((i) => bucket(i) === filter && (!term || [i.name, i.merchant?.name, i.plan?.name, i.label, i.categoryLabel, i.sample].some((x) => x?.toLowerCase().includes(term))));
     const by = new Map<string, Item[]>();
     for (const i of list) {
@@ -82,7 +83,7 @@ export function Subscriptions() {
     const arr = [...by.values()].map((items) => ({ items: items.sort((a, b) => (a.seat?.n || 0) - (b.seat?.n || 0)), perYear: items.reduce((n, i) => n + (i.perYear || 0), 0), next: Math.min(...items.map((i) => i.nextDay ?? Infinity)), name: items[0].merchant?.name || items[0].name }));
     arr.sort((a, b) => sort === 'cost' ? b.perYear - a.perYear : sort === 'next' ? a.next - b.next : a.name.localeCompare(b.name));
     return arr;
-  }, [all, filter, q, sort]);
+  }, [all, filter, dq, sort]);
 
   const total = groups.reduce((n, g) => n + g.perYear, 0);
 
@@ -121,10 +122,9 @@ export function Subscriptions() {
         <Card className="divide-y divide-line">{Array.from({ length: 7 }, (_, i) => <div key={i} className="flex items-center gap-3.5 px-5 py-4"><Skeleton className="size-9" /><div className="flex-1 space-y-2"><Skeleton className="h-3.5 w-40" /><Skeleton className="h-3 w-24" /></div><Skeleton className="h-4 w-14" /></div>)}</Card>
       ) : groups.length ? (
         <Card className="overflow-hidden">
-          <motion.ul key={filter + sort} initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.025 } } }} className="divide-y divide-line">
-            <AnimatePresence initial={false}>
-              {groups.map((g) => (
-                <motion.li key={g.items.map((i) => i.id).join('|')} layout="position" variants={{ hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0, transition: { duration: 0.35, ease } } }} exit={{ opacity: 0, transition: { duration: 0.15 } }}>
+          <ul key={filter + sort} className="divide-y divide-line">
+              {groups.map((g, gi) => (
+                <li key={g.items.map((i) => i.id).join('|')} className="rise" style={{ ['--i' as string]: Math.min(gi, 12) }}>
                   {g.items.length > 1 ? (
                     <div>
                       <div className="flex items-center gap-3.5 px-4 pb-1 pt-3.5 sm:px-5">
@@ -139,10 +139,9 @@ export function Subscriptions() {
                       {g.items.map((i) => <Row key={i.id} item={i} inGroup onOpen={() => open(i.id)} />)}
                     </div>
                   ) : <Row item={g.items[0]} onOpen={() => open(g.items[0].id)} />}
-                </motion.li>
+                </li>
               ))}
-            </AnimatePresence>
-          </motion.ul>
+          </ul>
         </Card>
       ) : (
         <Card>

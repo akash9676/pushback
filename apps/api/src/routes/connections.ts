@@ -5,6 +5,7 @@ import { connections, accounts } from '../db/schema.js';
 import { parse, badRequest, forbidden, notFound, HttpError } from '../lib/http.js';
 import { requireUser } from '../lib/session.js';
 import { audit } from '../lib/audit.js';
+import { forgetAnalysis } from '../lib/analysis-cache.js';
 import { syncConnection } from '../services/sync.js';
 import { ProviderError } from '../providers/types.js';
 import type { Ctx } from '../app.js';
@@ -108,6 +109,7 @@ export async function connectionRoutes(app: FastifyInstance, ctx: Ctx) {
     const c = await own(u.id, (req.params as { id: string }).id);
     if (c.provider === 'plaid' && c.secret && ctx.plaid) await ctx.plaid.remove(ctx.vault.open(c.secret));
     await db.delete(connections).where(eq(connections.id, c.id)); // cascades to accounts + transactions
+    forgetAnalysis(u.id);
     await audit(db, { userId: u.id, type: 'connection_removed', ip: req.ip, meta: { provider: c.provider, institution: c.institution } });
     return { ok: true };
   });

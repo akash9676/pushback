@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { ArrowRight, Bot, CalendarClock, Plus, RefreshCw, TriangleAlert, TrendingUp, X, Copy, Sparkles, Receipt, Landmark, Layers, CircleCheck } from 'lucide-react';
-import { api, keys, useAct, useConnections, useInsights, useMe } from '../api';
+import { api, keys, useAct, useConnections, useInsights, useItemAction, useMe } from '../api';
 import type { Alert, Insights } from '../api/types';
 import { Badge, Button, Card, CountUp, Dialog, Empty, Field, Input, Monogram, SectionTitle, Skeleton, useToast, ease } from '../components/ui';
 import { Page, stagger } from '../components/Shell';
@@ -45,7 +45,7 @@ function CategoryBar({ data }: { data: Insights }) {
     <div>
       <div className="flex h-2.5 gap-[3px] overflow-hidden rounded-full">
         {cats.map(([k, v], i) => (
-          <motion.div key={k} title={`${k}: ${money(v, { cents: false })}/yr`} initial={{ flexGrow: 0 }} animate={{ flexGrow: v / total }} transition={{ duration: 0.9, ease, delay: 0.2 + i * 0.05 }}
+          <m.div key={k} title={`${k}: ${money(v, { cents: false })}/yr`} initial={{ flexGrow: 0 }} animate={{ flexGrow: v / total }} transition={{ duration: 0.9, ease, delay: 0.2 + i * 0.05 }}
             className="h-full min-w-[3px] rounded-full" style={{ flexBasis: 0, background: `color-mix(in oklab, var(--ink) ${shades[i]}%, var(--sunken))` }} />
         ))}
       </div>
@@ -62,16 +62,15 @@ function CategoryBar({ data }: { data: Insights }) {
   );
 }
 
-function AlertRow({ a, onOpen }: { a: Alert; onOpen: (id: string) => void }) {
+function AlertRow({ a, onOpen, index }: { a: Alert; onOpen: (id: string) => void; index: number }) {
   const toast = useToast();
-  const dismiss = useAct(() => api.setAction('alert:' + a.key, { dismissed: true }));
-  const restore = useAct(() => api.clearAction('alert:' + a.key));
+  const dismiss = useItemAction('alert:' + a.key);
   const Icon = ALERT_ICON[a.type] || TriangleAlert;
   const urgent = a.type === 'charged-after-cancel' || a.type === 'duplicate';
   const target = a.itemId || a.itemIds?.[0];
   return (
-    <motion.li layout variants={stagger.item} exit={{ opacity: 0, x: -12, transition: { duration: 0.2 } }}
-      className="group relative flex gap-3.5 px-5 py-4">
+    <li style={{ ['--i' as string]: index }}
+      className="rise group relative flex gap-3.5 px-5 py-4">
       <div className={cn('mt-0.5 grid size-8 shrink-0 place-items-center rounded-full', urgent ? 'bg-neg-bg text-neg' : a.type === 'hike' || a.type === 'trial' || a.type === 'renewal' ? 'bg-warn-bg text-warn' : 'bg-sunken text-ink-2 hairline')}>
         <Icon className="size-4" />
       </div>
@@ -81,12 +80,12 @@ function AlertRow({ a, onOpen }: { a: Alert; onOpen: (id: string) => void }) {
       </button>
       {a.money ? <span className={cn('num hidden shrink-0 pt-0.5 text-[13px] sm:block', urgent ? 'text-neg' : 'text-ink-2')}>{money(a.money, { cents: false })}{a.type !== 'duplicate' && a.type !== 'charged-after-cancel' && a.type !== 'fees' && a.type !== 'once' && a.type !== 'renewal' ? '/yr' : ''}</span> : null}
       {a.type !== 'charged-after-cancel' && (
-        <button aria-label="Dismiss" title="Dismiss" onClick={() => dismiss.mutate(undefined, { onSuccess: () => toast({ tone: 'ok', text: 'Dismissed', action: { label: 'Undo', run: () => restore.mutate(undefined) } }) })}
+        <button aria-label="Dismiss" title="Dismiss" onClick={() => { dismiss.mutate({ dismissed: true }); toast({ tone: 'ok', text: 'Dismissed', action: { label: 'Undo', run: () => dismiss.mutate(null) } }); }}
           className="absolute right-2 top-2 grid size-7 place-items-center rounded-full text-faint opacity-100 transition-opacity hover:bg-sunken hover:text-ink sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100">
           <X className="size-3.5" />
         </button>
       )}
-    </motion.li>
+    </li>
   );
 }
 
@@ -160,9 +159,9 @@ export function Overview() {
       subtitle={<>Synced {ago(data.lastSyncedAt)} · {conns.reduce((n, c) => n + c.accounts.length, 0)} accounts · {data.range.months} months of history</>}
       actions={<Button size="sm" icon={<RefreshCw className={cn('size-3.5', syncing && 'animate-spin')} />} disabled={syncing} onClick={() => syncAll.mutate(undefined, { onSuccess: () => toast({ tone: 'ok', text: 'Up to date' }) })}>{syncing ? 'Syncing' : 'Sync'}</Button>}
     >
-      <motion.div variants={stagger.container} initial="hidden" animate="show" className="space-y-10">
+      <m.div variants={stagger.container} initial="hidden" animate="show" className="space-y-10">
         {/* Hero numbers */}
-        <motion.div variants={stagger.item}>
+        <m.div variants={stagger.item}>
           <Card className="overflow-hidden">
             <div className="grid md:grid-cols-[1.25fr_2fr]">
               <div className="border-b border-line p-6 md:border-b-0 md:border-r">
@@ -179,24 +178,24 @@ export function Overview() {
             </div>
             <div className="border-t border-line px-6 py-5"><CategoryBar data={data} /></div>
           </Card>
-        </motion.div>
+        </m.div>
 
         <div className="grid gap-10 lg:grid-cols-[1.45fr_1fr]">
           {/* Attention */}
-          <motion.section variants={stagger.item}>
+          <m.section variants={stagger.item}>
             <SectionTitle action={alerts.length > 5 && <button onClick={() => setShowAll((v) => !v)} className="text-[13px] text-muted hover:text-ink">{showAll ? 'Show less' : `All ${alerts.length}`}</button>}>Needs a look</SectionTitle>
             <Card>
               {alerts.length ? (
-                <motion.ul variants={stagger.container} initial="hidden" animate="show" className="divide-y divide-line">
-                  {visibleAlerts.map((a) => <AlertRow key={a.key} a={a} onOpen={open} />)}
-                </motion.ul>
+                <ul className="divide-y divide-line">
+                  {visibleAlerts.map((a, i) => <AlertRow key={a.key} a={a} index={i} onOpen={open} />)}
+                </ul>
               ) : <Empty icon={<CircleCheck className="size-5" />} title="Nothing needs you right now" body="No price hikes, duplicates or surprise renewals. We’ll flag the next one." />}
             </Card>
-          </motion.section>
+          </m.section>
 
           <div className="space-y-10">
             {/* Coming up */}
-            <motion.section variants={stagger.item}>
+            <m.section variants={stagger.item}>
               <SectionTitle action={<button onClick={() => setTrialOpen(true)} className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><Plus className="size-3.5" />Track a trial</button>}>Coming up</SectionTitle>
               <Card className="p-1.5">
                 {data.upcoming.length ? (
@@ -221,11 +220,11 @@ export function Overview() {
                   </ul>
                 ) : <p className="px-4 py-6 text-center text-sm text-muted">No charges expected in the next six weeks.</p>}
               </Card>
-            </motion.section>
+            </m.section>
 
             {/* AI & seats */}
             {seatServices.length > 0 && (
-              <motion.section variants={stagger.item}>
+              <m.section variants={stagger.item}>
                 <SectionTitle>AI tools and seats</SectionTitle>
                 <Card className="divide-y divide-line">
                   {seatServices.map((s) => (
@@ -249,13 +248,13 @@ export function Overview() {
                     </button>
                   ))}
                 </Card>
-              </motion.section>
+              </m.section>
             )}
           </div>
         </div>
 
         {data.warnings.length > 0 && <p className="text-[13px] text-muted">{data.warnings[0]}</p>}
-      </motion.div>
+      </m.div>
       <TrialDialog open={trialOpen} onClose={() => setTrialOpen(false)} />
     </Page>
   );

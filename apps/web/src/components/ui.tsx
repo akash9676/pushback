@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useId, useRef, useState, createContext, useContext, useCallback, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react';
+import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import { Check, CircleAlert, LoaderCircle, X } from 'lucide-react';
 import { cn } from '../lib/cn';
 
@@ -99,16 +99,31 @@ export function Empty({ icon, title, body, action }: { icon?: ReactNode; title: 
 
 export function CountUp({ value, format, className }: { value: number; format: (n: number) => string; className?: string }) {
   const reduce = useReducedMotion();
-  const mv = useMotionValue(reduce ? value : 0);
-  const text = useTransform(mv, (v) => format(v));
+  const ref = useRef<HTMLSpanElement>(null);
+  const shown = useRef(reduce ? value : 0);
   const first = useRef(true);
+  const fmt = useRef(format);
+  fmt.current = format;
   useEffect(() => {
-    if (reduce) { mv.set(value); return; }
-    const controls = animate(mv, value, { duration: first.current ? 1.1 : 0.5, ease });
+    const format = fmt.current;
+    const el = ref.current;
+    if (!el) return;
+    if (reduce) { shown.current = value; el.textContent = format(value); return; }
+    // Write straight to the DOM each frame: no React re-render per frame.
+    const from = shown.current, dur = first.current ? 1000 : 450, t0 = performance.now();
     first.current = false;
-    return () => controls.stop();
-  }, [value, reduce, mv]);
-  return <motion.span className={cn('num', className)}>{text}</motion.span>;
+    let raf = 0;
+    const step = (t: number) => {
+      const p = Math.min(1, (t - t0) / dur);
+      const e = 1 - Math.pow(1 - p, 4);
+      shown.current = from + (value - from) * e;
+      el.textContent = format(shown.current);
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value, reduce]);
+  return <span ref={ref} className={cn('num', className)}>{format(shown.current)}</span>;
 }
 
 // ---------- Form fields
@@ -149,7 +164,7 @@ export function Tabs<T extends string>({ value, onChange, items, layoutId }: { v
             onClick={() => onChange(it.value)}
             className={cn('relative h-8 shrink-0 rounded-lg px-3 text-[13px] font-medium transition-colors', active ? 'text-ink' : 'text-muted hover:text-ink')}
           >
-            {active && <motion.span layoutId={layoutId} transition={spring} className="absolute inset-0 rounded-lg bg-surface shadow-card hairline" />}
+            {active && <m.span layoutId={layoutId} transition={spring} className="absolute inset-0 rounded-lg bg-surface shadow-card hairline" />}
             <span className="relative flex items-center gap-1.5">
               {it.label}
               {it.count !== undefined && <span className="num text-[11px] text-faint">{it.count}</span>}
@@ -199,8 +214,8 @@ export function Sheet({ open, onClose, children, label }: { open: boolean; onClo
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={label}>
-          <motion.div className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onClick={onClose} />
-          <motion.div
+          <m.div className="absolute inset-0 bg-black/35" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onClick={onClose} />
+          <m.div
             className={cn('absolute flex flex-col overflow-hidden bg-bg shadow-pop', desktop ? 'inset-y-2 right-2 w-[min(560px,calc(100vw-16px))] rounded-2xl hairline' : 'inset-x-0 bottom-0 max-h-[92dvh] rounded-t-[22px]')}
             initial={desktop ? { x: '104%' } : { y: '100%' }}
             animate={desktop ? { x: 0 } : { y: 0 }}
@@ -214,7 +229,7 @@ export function Sheet({ open, onClose, children, label }: { open: boolean; onClo
             {!desktop && <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-line-2" />}
             <button onClick={onClose} aria-label="Close" className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-full text-muted transition-colors hover:bg-sunken hover:text-ink"><X className="size-4" /></button>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
-          </motion.div>
+          </m.div>
         </div>
       )}
     </AnimatePresence>,
@@ -229,8 +244,8 @@ export function Dialog({ open, onClose, title, children, wide }: { open: boolean
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-50 grid place-items-end p-0 sm:place-items-center sm:p-4" role="dialog" aria-modal="true" aria-label={title}>
-          <motion.div className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-          <motion.div
+          <m.div className="absolute inset-0 bg-black/35" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
+          <m.div
             className={cn('relative w-full overflow-hidden rounded-t-[22px] bg-bg shadow-pop hairline sm:rounded-2xl', wide ? 'sm:max-w-xl' : 'sm:max-w-md')}
             initial={{ opacity: 0, y: 24, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 16, scale: 0.98 }} transition={spring}
           >
@@ -239,7 +254,7 @@ export function Dialog({ open, onClose, title, children, wide }: { open: boolean
               <button onClick={onClose} aria-label="Close" className="grid size-8 place-items-center rounded-full text-muted hover:bg-sunken hover:text-ink"><X className="size-4" /></button>
             </div>
             <div className="max-h-[80dvh] overflow-y-auto px-5 pb-5 pt-2 safe-bottom">{children}</div>
-          </motion.div>
+          </m.div>
         </div>
       )}
     </AnimatePresence>,
@@ -267,7 +282,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <div className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4 md:bottom-6" aria-live="polite">
           <AnimatePresence initial={false}>
             {list.map((t) => (
-              <motion.div
+              <m.div
                 key={t.id} layout
                 initial={{ opacity: 0, y: 16, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: 0.96 }} transition={spring}
                 className="pointer-events-auto flex max-w-md items-center gap-3 rounded-xl bg-ink py-2.5 pl-3.5 pr-2.5 text-sm text-bg shadow-pop"
@@ -275,7 +290,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 {t.tone === 'ok' ? <Check className="size-4 shrink-0" /> : <CircleAlert className="size-4 shrink-0 text-[#f87171]" />}
                 <span className="min-w-0 flex-1">{t.text}</span>
                 {t.action && <button className="rounded-md px-2 py-1 font-medium underline-offset-2 hover:underline" onClick={() => { t.action!.run(); setList((l) => l.filter((x) => x.id !== t.id)); }}>{t.action.label}</button>}
-              </motion.div>
+              </m.div>
             ))}
           </AnimatePresence>
         </div>,

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { House, Layers, Landmark, Settings, LogOut, Moon, Sun, Monitor, ArrowUpRight } from 'lucide-react';
 import { api, IS_DEMO, useMe } from '../api';
@@ -30,7 +30,7 @@ export function ThemeToggle({ className }: { className?: string }) {
         <button key={o.v} role="radio" aria-checked={t === o.v} aria-label={o.label} title={o.label}
           onClick={() => { setT(o.v); applyTheme(o.v); }}
           className={cn('relative grid h-7 w-8 place-items-center rounded-md text-muted transition-colors hover:text-ink', t === o.v && 'text-ink')}>
-          {t === o.v && <motion.span layoutId="theme-pill" transition={spring} className="absolute inset-0 rounded-md bg-surface shadow-card hairline" />}
+          {t === o.v && <m.span layoutId="theme-pill" transition={spring} className="absolute inset-0 rounded-md bg-surface shadow-card hairline" />}
           <o.icon className="relative size-3.5" />
         </button>
       ))}
@@ -72,7 +72,7 @@ export function Shell({ children }: { children: ReactNode }) {
             const active = isActive(pathname, to);
             return (
               <NavLink key={to} to={to} className={cn('relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors', active ? 'font-medium text-ink' : 'text-muted hover:text-ink')}>
-                {active && <motion.span layoutId="nav-pill" transition={spring} className="absolute inset-0 rounded-lg bg-surface shadow-card hairline" />}
+                {active && <m.span layoutId="nav-pill" transition={spring} className="absolute inset-0 rounded-lg bg-surface shadow-card hairline" />}
                 <Icon className="relative size-4" strokeWidth={active ? 2.2 : 1.8} />
                 <span className="relative">{label}</span>
               </NavLink>
@@ -96,7 +96,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Mobile top bar */}
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-bg/85 px-4 backdrop-blur-xl md:hidden">
+      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-bg/95 px-4 md:hidden">
         <NavLink to="/"><Logo /></NavLink>
         {me && <NavLink to="/settings" aria-label="Settings" className="grid size-8 place-items-center rounded-full bg-ink text-[12px] font-semibold text-bg">{(me.name || me.email)[0]?.toUpperCase()}</NavLink>}
       </header>
@@ -106,13 +106,13 @@ export function Shell({ children }: { children: ReactNode }) {
       </main>
 
       {/* Mobile tab bar */}
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-bg/90 backdrop-blur-xl md:hidden">
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-bg/95 md:hidden">
         <div className="grid h-16 grid-cols-4">
           {NAV.map(({ to, label, icon: Icon }) => {
             const active = isActive(pathname, to);
             return (
               <NavLink key={to} to={to} className={cn('relative flex flex-col items-center justify-center gap-1 text-[11px] transition-colors', active ? 'text-ink' : 'text-faint')}>
-                {active && <motion.span layoutId="tab-dot" transition={spring} className="absolute top-0 h-[2px] w-8 rounded-full bg-ink" />}
+                {active && <m.span layoutId="tab-dot" transition={spring} className="absolute top-0 h-[2px] w-8 rounded-full bg-ink" />}
                 <Icon className="size-5" strokeWidth={active ? 2.2 : 1.8} />
                 {label}
               </NavLink>
@@ -127,7 +127,7 @@ export function Shell({ children }: { children: ReactNode }) {
 /** Each page fades and lifts in; content inside staggers via <Stagger>. */
 export function Page({ title, subtitle, actions, children }: { title: string; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
+    <m.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}>
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[26px] font-semibold tracking-[-0.025em] sm:text-[30px]">{title}</h1>
@@ -136,7 +136,7 @@ export function Page({ title, subtitle, actions, children }: { title: string; su
         {actions && <div className="flex items-center gap-2">{actions}</div>}
       </div>
       {children}
-    </motion.div>
+    </m.div>
   );
 }
 

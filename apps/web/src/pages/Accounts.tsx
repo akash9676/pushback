@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import { ArrowUpRight, Building2, Check, CircleAlert, FlaskConical, KeyRound, Landmark, Plus, RefreshCw, ShieldCheck, Trash2, ChevronRight, ArrowLeft } from 'lucide-react';
 import { api, keys, useAct, useConfig, useConnections, IS_DEMO } from '../api';
 import { ApiError, type Connection } from '../api/types';
@@ -90,7 +90,7 @@ function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     <Dialog open={open} onClose={onClose} title={step === 'pick' ? 'Link an account' : 'Connect SimpleFIN'} wide>
       <AnimatePresence mode="wait" initial={false}>
         {step === 'pick' ? (
-          <motion.div key="pick" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.2, ease }}>
+          <m.div key="pick" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.2, ease }}>
             <p className="mb-4 text-sm text-muted">Read-only. Pushback can see transactions and balances. It can’t move money or change anything at your bank.</p>
             <div className="space-y-2">
               {options.map((o) => (
@@ -107,9 +107,9 @@ function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
             </div>
             {error && <p className="mt-4 flex gap-2 rounded-lg bg-neg-bg px-3 py-2 text-[13px] text-neg" role="alert"><CircleAlert className="mt-0.5 size-3.5 shrink-0" />{error}</p>}
             <p className="mt-5 flex items-center gap-1.5 text-[12px] text-faint"><ShieldCheck className="size-3.5" />Bank credentials are encrypted at rest with your server’s key.</p>
-          </motion.div>
+          </m.div>
         ) : (
-          <motion.form key="sf" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2, ease }}
+          <m.form key="sf" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2, ease }}
             onSubmit={(e) => { e.preventDefault(); run('simplefin', () => api.linkSimpleFin(token)); }} className="space-y-4">
             <ol className="space-y-2 text-sm text-ink-2">
               <li>1. Sign up at <a className="underline underline-offset-2" href="https://beta-bridge.simplefin.org/" target="_blank" rel="noreferrer">SimpleFIN Bridge<ArrowUpRight className="inline size-3" /></a> and connect your banks there.</li>
@@ -122,7 +122,7 @@ function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
               <Button type="button" variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => setStep('pick')}>Back</Button>
               <Button type="submit" variant="primary" className="flex-1" loading={busy === 'simplefin'} disabled={token.trim().length < 20}>Connect</Button>
             </div>
-          </motion.form>
+          </m.form>
         )}
       </AnimatePresence>
     </Dialog>
@@ -141,7 +141,7 @@ function ConnectionCard({ c }: { c: Connection }) {
   }, [keys.connections, keys.insights]);
   const syncing = c.status === 'syncing' || sync.isPending;
   return (
-    <motion.div variants={stagger.item} layout>
+    <m.div variants={stagger.item} layout>
       <Card>
         <div className="flex flex-wrap items-center gap-3.5 px-5 py-4">
           <div className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-sunken hairline"><Landmark className="size-4" /></div>
@@ -181,7 +181,7 @@ function ConnectionCard({ c }: { c: Connection }) {
           <Button variant="danger" loading={unlink.isPending} onClick={() => unlink.mutate(undefined, { onSuccess: () => { setConfirm(false); toast({ tone: 'ok', text: `${c.institution} removed` }); } })}>Remove</Button>
         </div>
       </Dialog>
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -198,9 +198,9 @@ export function Accounts() {
       {isLoading || !data ? (
         <div className="space-y-3"><Skeleton className="h-28 rounded-2xl" /><Skeleton className="h-28 rounded-2xl" /></div>
       ) : data.length ? (
-        <motion.div variants={stagger.container} initial="hidden" animate="show" className="space-y-3">
+        <m.div variants={stagger.container} initial="hidden" animate="show" className="space-y-3">
           {data.map((c) => <ConnectionCard key={c.id} c={c} />)}
-        </motion.div>
+        </m.div>
       ) : (
         <Card>
           <Empty icon={<Landmark className="size-5" />} title={welcome ? 'Welcome! Link your first account' : 'No accounts yet'}

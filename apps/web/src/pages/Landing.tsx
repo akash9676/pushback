@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Check, Copy, Lock, Server } from 'lucide-react';
 import { api, IS_DEMO, keys } from '../api';
@@ -53,7 +53,7 @@ export function Landing() {
       </header>
 
       <section className="mx-auto grid max-w-[1080px] items-center gap-12 px-4 pb-20 pt-10 sm:px-6 md:grid-cols-[1.05fr_1fr] md:pt-20">
-        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }}>
+        <m.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }}>
           <Badge className="mb-6 h-6 px-2.5 text-[12px]"><Lock className="size-3" />Open source · self-hostable · no ads</Badge>
           <h1 className="text-[40px] font-semibold leading-[1.02] tracking-[-0.04em] sm:text-[56px]">
             Find every subscription.<br /><span className="text-muted">Cancel the ones you don’t use.</span>
@@ -73,9 +73,9 @@ export function Landing() {
             <a href="#self-host"><Button size="lg" variant="ghost" icon={<Server className="size-4" />}>Self-host it</Button></a>
           </div>
           {IS_DEMO && <p className="mt-3 text-[13px] text-muted">No sign-up. Uses Demo Bank with two years of made-up transactions.</p>}
-        </motion.div>
+        </m.div>
 
-        <motion.div initial={{ opacity: 0, y: 24, rotate: 1.5 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ ...spring, delay: 0.15 }} className="relative">
+        <m.div initial={{ opacity: 0, y: 24, rotate: 1.5 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ ...spring, delay: 0.15 }} className="relative">
           <div className="absolute -inset-6 -z-10 rounded-[32px] bg-[radial-gradient(60%_60%_at_60%_40%,color-mix(in_oklab,var(--ink)_7%,transparent),transparent)]" />
           <div className="rounded-[20px] bg-surface p-2 shadow-pop hairline">
             <div className="flex items-baseline justify-between px-4 pb-3 pt-3">
@@ -85,9 +85,9 @@ export function Landing() {
               </div>
               <Badge tone="pos">$720 a year saved</Badge>
             </div>
-            <motion.ul initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.09, delayChildren: 0.45 } } }} className="space-y-0.5">
+            <m.ul initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.09, delayChildren: 0.45 } } }} className="space-y-0.5">
               {HERO_ROWS.map((r, i) => (
-                <motion.li key={i} variants={{ hidden: { opacity: 0, x: 16 }, show: { opacity: 1, x: 0, transition: { duration: 0.5, ease } } }}
+                <m.li key={i} variants={{ hidden: { opacity: 0, x: 16 }, show: { opacity: 1, x: 0, transition: { duration: 0.5, ease } } }}
                   className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-sunken">
                   <Monogram name={r.name} size={34} />
                   <div className="min-w-0 flex-1">
@@ -95,11 +95,11 @@ export function Landing() {
                     <p className={`truncate text-[12px] ${r.tag === 'hike' ? 'text-warn' : r.tag === 'stopped' ? 'text-pos' : 'text-muted'}`}>{r.sub}</p>
                   </div>
                   <span className={`num text-sm ${r.tag === 'stopped' ? 'text-faint line-through' : ''}`}>{r.amount}</span>
-                </motion.li>
+                </m.li>
               ))}
-            </motion.ul>
+            </m.ul>
           </div>
-        </motion.div>
+        </m.div>
       </section>
 
       <section className="border-t border-line">

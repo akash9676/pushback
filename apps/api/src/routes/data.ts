@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { and, eq, max, sql } from 'drizzle-orm';
-import { buildInsights, calendarEvents, buildICS } from '@pushback/core';
+import { analyzeTransactions, buildInsights, calendarEvents, buildICS } from '@pushback/core';
+import { getAnalysis, putAnalysis } from '../lib/analysis-cache.js';
 import { accounts, connections, transactions, subscriptionActions, trials, users } from '../db/schema.js';
 import { parse, notFound } from '../lib/http.js';
 import { requireUser } from '../lib/session.js';
@@ -24,20 +25,35 @@ const TrialBody = z.object({ name: z.string().trim().min(1).max(80), endsOn: iso
 const itemKey = z.string().min(1).max(200);
 
 export async function loadInsights(db: DB, userId: string) {
-  const [txs, acts, trs, synced] = await Promise.all([
-    db.select({ date: transactions.postedOn, desc: transactions.description, amount: transactions.amount, pending: transactions.pending, accountName: accounts.name, mask: accounts.mask })
-      .from(transactions)
-      .leftJoin(accounts, and(eq(accounts.connectionId, transactions.connectionId), eq(accounts.externalId, transactions.accountExternalId)))
-      .where(eq(transactions.userId, userId)),
+  const [acts, trs, meta] = await Promise.all([
     db.select().from(subscriptionActions).where(eq(subscriptionActions.userId, userId)),
     db.select().from(trials).where(eq(trials.userId, userId)),
-    db.select({ at: max(connections.lastSyncedAt) }).from(connections).where(eq(connections.userId, userId)),
+    db.select({ at: max(connections.lastSyncedAt), n: sql<number>`(select count(*)::int from ${transactions} where ${transactions.userId} = ${userId})` })
+      .from(connections).where(eq(connections.userId, userId)),
   ]);
+  const lastSyncedAt = meta[0]?.at ? meta[0].at.toISOString() : null;
+  const today = Math.floor(Date.now() / 86400000);
+  const sig = `${today}|${lastSyncedAt}|${meta[0]?.n ?? 0}`;
+
+  let prepared = getAnalysis(userId, sig);
+  if (!prepared) {
+    const txs = await db.select({ date: transactions.postedOn, desc: transactions.description, amount: transactions.amount, pending: transactions.pending, accountName: accounts.name, mask: accounts.mask })
+      .from(transactions)
+      .leftJoin(accounts, and(eq(accounts.connectionId, transactions.connectionId), eq(accounts.externalId, transactions.accountExternalId)))
+      .where(eq(transactions.userId, userId));
+    prepared = analyzeTransactions(
+      txs.map((t) => ({ date: t.date, desc: t.desc, amount: t.amount, pending: t.pending, account: t.accountName ? `${t.accountName}${t.mask ? ' ••' + t.mask : ''}` : null })),
+      today,
+    );
+    putAnalysis(userId, sig, prepared);
+  }
   return buildInsights({
-    transactions: txs.map((t) => ({ date: t.date, desc: t.desc, amount: t.amount, pending: t.pending, account: t.accountName ? `${t.accountName}${t.mask ? ' ••' + t.mask : ''}` : null })),
+    transactions: [],
+    prepared,
+    today,
     actions: acts.map((a) => ({ ...a, updatedAt: a.updatedAt.toISOString() })),
     trials: trs.map((t) => ({ id: t.id, name: t.name, endsOn: t.endsOn, price: t.price })),
-    lastSyncedAt: synced[0]?.at ? synced[0].at.toISOString() : null,
+    lastSyncedAt,
   });
 }
 

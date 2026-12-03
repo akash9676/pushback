@@ -34,12 +34,32 @@ export function verifyCancellation(item, cancelDay, dataEnd) {
  *   confirmation?:string|null, notes?:string|null, label?:string|null, dismissed?:boolean}[],
  *   trials?: {id:string, name:string, endsOn:string, price?:number|null}[], today?: number, lastSyncedAt?: string|null }} input
  */
-export function buildInsights({ transactions, actions = [], trials = [], today = Math.floor(Date.now() / 86400000), lastSyncedAt = null }) {
-  const txs = transactions
-    .filter((t) => !t.pending && t.date && Number.isFinite(t.amount))
-    .map((t) => ({ day: isoToDay(t.date), date: t.date, desc: t.desc, amount: t.amount, account: t.account || undefined }));
-  const a = analyze(txs, { today });
-  const dataEnd = txs.length ? Math.max(...txs.map((t) => t.day)) : today;
+/**
+ * The expensive part (detection over every transaction). It depends only on the transactions and the
+ * day, not on decisions, so callers can compute it once and reuse it across many buildInsights calls.
+ * The same transactions array is cached automatically.
+ */
+const analysisCache = new WeakMap();
+export function analyzeTransactions(transactions, today = Math.floor(Date.now() / 86400000)) {
+  const hit = analysisCache.get(transactions);
+  if (hit && hit.today === today) return hit;
+  let dataEnd = -Infinity;
+  const txs = [];
+  for (const t of transactions) {
+    if (t.pending || !t.date || !Number.isFinite(t.amount)) continue;
+    const day = isoToDay(t.date);
+    if (day > dataEnd) dataEnd = day;
+    txs.push({ day, date: t.date, desc: t.desc, amount: t.amount, account: t.account || undefined });
+  }
+  const prepared = { today, analysis: analyze(txs, { today }), dataEnd: txs.length ? dataEnd : today };
+  analysisCache.set(transactions, prepared);
+  return prepared;
+}
+
+export function buildInsights({ transactions, actions = [], trials = [], today = Math.floor(Date.now() / 86400000), lastSyncedAt = null, prepared = null }) {
+  const p = prepared && prepared.today === today ? prepared : analyzeTransactions(transactions, today);
+  const a = p.analysis;
+  const dataEnd = p.dataEnd;
   const byKey = new Map(actions.map((x) => [x.itemKey, x]));
 
   const decorate = (it) => {

@@ -6,6 +6,7 @@ import { hashPassword, verifyPassword, passwordProblem, randomToken, sha256 } fr
 import { parse, badRequest, notFound, HttpError } from '../lib/http.js';
 import { requireUser } from '../lib/session.js';
 import { audit } from '../lib/audit.js';
+import { forgetAnalysis } from '../lib/analysis-cache.js';
 import type { Ctx } from '../app.js';
 
 const Profile = z.object({
@@ -132,6 +133,7 @@ export async function meRoutes(app: FastifyInstance, ctx: Ctx) {
     const plaidConns = await db.select().from(connections).where(and(eq(connections.userId, u.id), eq(connections.provider, 'plaid')));
     for (const c of plaidConns) if (c.secret && ctx.plaid) await ctx.plaid.remove(ctx.vault.open(c.secret));
     await db.delete(users).where(eq(users.id, u.id)); // cascades to everything else
+    forgetAnalysis(u.id);
     reply.clearCookie(ctx.sessions.cookie, { path: '/' });
     req.log.info('account deleted');
     return { ok: true };

@@ -13,7 +13,9 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       output: {
         // Long-lived vendor chunks: app updates don't make people re-download React and Motion.
-        manualChunks: { react: ['react', 'react-dom', 'react-router', '@tanstack/react-query'], motion: ['motion/react'] },
+        manualChunks(id) {
+          if (/node_modules[\/](react|react-dom|scheduler|react-router|@tanstack)[\/]/.test(id)) return 'vendor';
+        },
       },
     },
   },

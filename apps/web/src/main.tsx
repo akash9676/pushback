@@ -1,19 +1,48 @@
-import { StrictMode, type ReactNode } from 'react';
+import { StrictMode, Suspense, useEffect, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { MotionConfig } from 'motion/react';
-import { queryClient, useMe } from './api';
+import { LazyMotion, MotionConfig } from 'motion/react';
+import { queryClient, useMe, prefetchInsights } from './api';
 import { Shell } from './components/Shell';
 import { ToastProvider, Skeleton } from './components/ui';
-import { ItemSheetHost } from './components/ItemSheet';
-import { Landing } from './pages/Landing';
-import { Auth } from './pages/Auth';
-import { Overview } from './pages/Overview';
-import { Subscriptions } from './pages/Subscriptions';
-import { Accounts } from './pages/Accounts';
-import { Settings } from './pages/Settings';
 import './styles.css';
+
+// Each screen is its own chunk, so the first visit downloads only what it shows.
+// Unlike React.lazy, a screen that has already been prefetched renders synchronously: no Suspense
+// round-trip, so React never holds back the reveal (it throttles fallbacks to ~300ms).
+function screen<M, K extends keyof M>(load: () => Promise<M>, name: K) {
+  type C = M[K] extends ComponentType<infer P> ? ComponentType<P> : never;
+  let Loaded: C | null = null;
+  let pending: Promise<void> | null = null;
+  const preload = () => (pending ??= load().then((m) => { Loaded = m[name] as C; }));
+  const Screen = ((props: object) => {
+    if (!Loaded) throw preload();
+    const L = Loaded as ComponentType<object>;
+    return <L {...props} />;
+  }) as unknown as C & { preload: () => Promise<void> };
+  Screen.preload = preload;
+  return Screen;
+}
+const Landing = screen(() => import('./pages/Landing'), 'Landing');
+const Auth = screen(() => import('./pages/Auth'), 'Auth');
+const Overview = screen(() => import('./pages/Overview'), 'Overview');
+const Subscriptions = screen(() => import('./pages/Subscriptions'), 'Subscriptions');
+const Accounts = screen(() => import('./pages/Accounts'), 'Accounts');
+const Settings = screen(() => import('./pages/Settings'), 'Settings');
+const ItemSheetHost = screen(() => import('./components/ItemSheet'), 'ItemSheetHost');
+const loadFeatures = () => import('./lib/motion-features').then((m) => m.default);
+
+/** Once the first screen is up, quietly fetch the other screens so navigation is instant. */
+function usePrefetchScreens(signedIn: boolean) {
+  useEffect(() => {
+    if (!signedIn) return;
+    // Right after first paint, not on idle: count-up animations can keep the page "busy" for a second.
+    let t = 0;
+    const raf = requestAnimationFrame(() => { t = window.setTimeout(() => { for (const s of [Overview, Subscriptions, ItemSheetHost, Accounts, Settings]) s.preload(); }, 50); });
+    return () => { cancelAnimationFrame(raf); clearTimeout(t); };
+  }, [signedIn]);
+}
 
 function Boot() {
   return (
@@ -22,19 +51,33 @@ function Boot() {
     </div>
   );
 }
+function PageFallback() {
+  return <div className="space-y-6"><Skeleton className="h-8 w-56" /><Skeleton className="h-64 w-full rounded-2xl" /></div>;
+}
+
+function App({ children }: { children: ReactNode }) {
+  return (
+    <Shell>
+      <Suspense fallback={<PageFallback />}>{children}</Suspense>
+      <Suspense fallback={null}><ItemSheetHost /></Suspense>
+    </Shell>
+  );
+}
 
 function Private({ children }: { children: ReactNode }) {
   const { data: me, isLoading } = useMe();
   const loc = useLocation();
+  usePrefetchScreens(!!me);
   if (isLoading) return <Boot />;
   if (!me) return <Navigate to="/signin" replace state={{ from: loc.pathname }} />;
-  return <Shell>{children}<ItemSheetHost /></Shell>;
+  return <App>{children}</App>;
 }
 
 function Home() {
   const { data: me, isLoading } = useMe();
+  usePrefetchScreens(!!me);
   if (isLoading) return <Boot />;
-  return me ? <Shell><Overview /><ItemSheetHost /></Shell> : <Landing />;
+  return me ? <App><Overview /></App> : <Landing />;
 }
 
 function PublicOnly({ children }: { children: ReactNode }) {
@@ -43,24 +86,31 @@ function PublicOnly({ children }: { children: ReactNode }) {
   return me ? <Navigate to="/" replace /> : <>{children}</>;
 }
 
+// Start loading data in parallel with the code for the first screen.
+prefetchInsights();
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <MotionConfig reducedMotion="user">
-        <ToastProvider>
-          <HashRouter>
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/signin" element={<PublicOnly><Auth mode="signin" /></PublicOnly>} />
-              <Route path="/signup" element={<PublicOnly><Auth mode="signup" /></PublicOnly>} />
-              <Route path="/subscriptions" element={<Private><Subscriptions /></Private>} />
-              <Route path="/accounts" element={<Private><Accounts /></Private>} />
-              <Route path="/settings" element={<Private><Settings /></Private>} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </HashRouter>
-        </ToastProvider>
-      </MotionConfig>
+      <LazyMotion features={loadFeatures} strict>
+        <MotionConfig reducedMotion="user">
+          <ToastProvider>
+            <HashRouter>
+              <Suspense fallback={<Boot />}>
+                <Routes>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/signin" element={<PublicOnly><Auth mode="signin" /></PublicOnly>} />
+                  <Route path="/signup" element={<PublicOnly><Auth mode="signup" /></PublicOnly>} />
+                  <Route path="/subscriptions" element={<Private><Subscriptions /></Private>} />
+                  <Route path="/accounts" element={<Private><Accounts /></Private>} />
+                  <Route path="/settings" element={<Private><Settings /></Private>} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </Suspense>
+            </HashRouter>
+          </ToastProvider>
+        </MotionConfig>
+      </LazyMotion>
     </QueryClientProvider>
   </StrictMode>,
 );

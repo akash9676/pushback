@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { ArrowUpRight, CircleCheck, Clock, Copy, Mail, TriangleAlert, Check, Undo2, EyeOff, TrendingUp } from 'lucide-react';
 import { buildLetter, LETTERS, type LetterKind } from '@pushback/core';
-import { api, useAct, useInsights, useMe } from '../api';
+import { useInsights, useItemAction, useMe } from '../api';
 import type { Item } from '../api/types';
 import { money, shortDate, longDate, todayISO, ordinal } from '../lib/format';
 import { cn } from '../lib/cn';
@@ -54,7 +54,7 @@ function History({ item }: { item: Item }) {
           const dup = item.duplicates.some((d) => d.date === c.date);
           const after = item.verification?.state === 'charged-after-cancel' && item.verification.charges.some((x) => x.date === c.date);
           return (
-            <motion.button
+            <m.button
               key={c.date + i}
               aria-label={`${shortDate(c.date)}: ${money(c.amount)}`}
               onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)}
@@ -113,7 +113,7 @@ function CancelFlow({ item }: { item: Item }) {
   const [date, setDate] = useState(todayISO());
   const [method, setMethod] = useState('Website');
   const [confirmation, setConfirmation] = useState('');
-  const save = useAct((p: object) => api.setAction(item.id, p));
+  const save = useItemAction(item.id);
   const m = item.merchant;
   const diff = m?.diff;
   return (
@@ -154,8 +154,8 @@ function CancelFlow({ item }: { item: Item }) {
           </label>
           <label className="space-y-1 text-[12px] text-muted">Confirmation # <Input value={confirmation} onChange={(e) => setConfirmation(e.target.value)} placeholder="Optional" /></label>
         </div>
-        <Button className="mt-4" variant="primary" loading={save.isPending} icon={<Check className="size-4" />}
-          onClick={() => save.mutate({ decision: 'cancel', cancelledOn: date, method, confirmation: confirmation || null }, { onSuccess: () => toast({ tone: 'ok', text: `Logged. Watching for the next ${item.name} charge.` }) })}>
+        <Button className="mt-4" variant="primary" icon={<Check className="size-4" />}
+          onClick={() => { save.mutate({ decision: 'cancel', cancelledOn: date, method, confirmation: confirmation || null }); toast({ tone: 'ok', text: `Logged. Watching for the next ${item.name} charge.` }); }}>
           I cancelled it
         </Button>
       </div>
@@ -184,10 +184,10 @@ function Letters({ item }: { item: Item }) {
       <p className="mt-3 text-[13px] text-muted"><span className="text-ink-2">{meta.to}.</span> {meta.when}</p>
       {letter.deadline && <p className="mt-2 text-[13px] text-warn">{letter.deadline}</p>}
       <AnimatePresence mode="wait">
-        <motion.pre key={kind} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
+        <m.pre key={kind} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
           className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-xl bg-surface p-4 font-sans text-[13px] leading-relaxed text-ink-2 hairline">
           <span className="font-medium text-ink">Subject: {letter.subject}</span>{'\n\n'}{letter.body}
-        </motion.pre>
+        </m.pre>
       </AnimatePresence>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" icon={<Copy className="size-3.5" />} onClick={() => { navigator.clipboard?.writeText(`Subject: ${letter.subject}\n\n${letter.body}`); toast({ tone: 'ok', text: 'Letter copied' }); }}>Copy</Button>
@@ -200,13 +200,13 @@ function Letters({ item }: { item: Item }) {
 
 function SeatLabel({ item }: { item: Item }) {
   const [v, setV] = useState(item.label ?? '');
-  const save = useAct((label: string | null) => api.setAction(item.id, { label }));
+  const save = useItemAction(item.id);
   useEffect(() => setV(item.label ?? ''), [item.label]);
   return (
     <label className="block space-y-1.5">
       <span className="text-[13px] font-medium text-ink-2">Whose account is this?</span>
       <Input value={v} placeholder="e.g. work@company.com, or “proxy seat 2”" maxLength={80}
-        onChange={(e) => setV(e.target.value)} onBlur={() => { if ((item.label ?? '') !== v.trim()) save.mutate(v.trim() || null); }} />
+        onChange={(e) => setV(e.target.value)} onBlur={() => { if ((item.label ?? '') !== v.trim()) save.mutate({ label: v.trim() || null }); }} />
       <span className="block text-[12px] text-muted">Helps you tell seats apart when several logins share one card.</span>
     </label>
   );
@@ -214,8 +214,7 @@ function SeatLabel({ item }: { item: Item }) {
 
 export function ItemDetail({ item, onClose }: { item: Item; onClose: () => void }) {
   const toast = useToast();
-  const act = useAct((p: object) => api.setAction(item.id, p));
-  const undo = useAct(() => api.clearAction(item.id));
+  const act = useItemAction(item.id);
   const decision = item.action?.decision ?? null;
   const [mode, setMode] = useState<'cancel' | null>(null);
   const v = item.verification;
@@ -273,26 +272,26 @@ export function ItemDetail({ item, onClose }: { item: Item; onClose: () => void 
           {decision === 'keep' && (
             <div className="flex items-center justify-between rounded-xl bg-surface p-4 hairline">
               <p className="text-sm"><span className="font-medium">You’re keeping this.</span> <span className="text-muted">It stays out of your to-do list.</span></p>
-              <Button size="sm" variant="ghost" icon={<Undo2 className="size-3.5" />} onClick={() => undo.mutate(undefined)}>Undo</Button>
+              <Button size="sm" variant="ghost" icon={<Undo2 className="size-3.5" />} onClick={() => act.mutate(null)}>Undo</Button>
             </div>
           )}
           {decision === 'cancel' && (
             <div className="flex items-center justify-between gap-3 rounded-xl bg-surface p-4 hairline">
               <p className="text-sm text-ink-2">Logged as cancelled {item.action?.method ? `by ${item.action.method.toLowerCase()} ` : ''}on {shortDate(item.action?.cancelledOn)}{item.action?.confirmation ? ` · #${item.action.confirmation}` : ''}.</p>
-              <Button size="sm" variant="ghost" icon={<Undo2 className="size-3.5" />} onClick={() => undo.mutate(undefined, { onSuccess: () => toast({ tone: 'ok', text: 'Cancellation removed' }) })}>Undo</Button>
+              <Button size="sm" variant="ghost" icon={<Undo2 className="size-3.5" />} onClick={() => { act.mutate(null); toast({ tone: 'ok', text: 'Cancellation removed' }); }}>Undo</Button>
             </div>
           )}
           {!decision && mode !== 'cancel' && (
             <div className="grid grid-cols-2 gap-2">
-              <Button size="lg" onClick={() => act.mutate({ decision: 'keep' }, { onSuccess: () => toast({ tone: 'ok', text: `Keeping ${item.name}`, action: { label: 'Undo', run: () => undo.mutate(undefined) } }) })}>Keep it</Button>
+              <Button size="lg" onClick={() => { act.mutate({ decision: 'keep' }); toast({ tone: 'ok', text: `Keeping ${item.name}`, action: { label: 'Undo', run: () => act.mutate(null) } }); }}>Keep it</Button>
               <Button size="lg" variant="primary" onClick={() => setMode('cancel')}>Cancel it</Button>
             </div>
           )}
           <AnimatePresence>
             {!decision && mode === 'cancel' && (
-              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.3, ease }} className="overflow-hidden">
+              <m.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.3, ease }} className="overflow-hidden">
                 <CancelFlow item={item} />
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </section>
@@ -304,7 +303,7 @@ export function ItemDetail({ item, onClose }: { item: Item; onClose: () => void 
 
         <div className="flex flex-wrap gap-2 border-t border-line pt-5">
           <Button size="sm" variant="ghost" icon={<EyeOff className="size-3.5" />}
-            onClick={() => act.mutate({ dismissed: true }, { onSuccess: () => { onClose(); toast({ tone: 'ok', text: `Hidden ${item.name}`, action: { label: 'Undo', run: () => act.mutate({ dismissed: false }) } }); } })}>
+            onClick={() => { act.mutate({ dismissed: true }); onClose(); toast({ tone: 'ok', text: `Hidden ${item.name}`, action: { label: 'Undo', run: () => act.mutate({ dismissed: false }) } }); }}>
             Not a subscription? Hide it
           </Button>
         </div>
