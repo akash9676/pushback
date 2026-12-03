@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { m, AnimatePresence } from 'motion/react';
 import { ArrowUpRight, Building2, Check, CircleAlert, FlaskConical, KeyRound, Landmark, Plus, RefreshCw, ShieldCheck, Trash2, ChevronRight, ArrowLeft } from 'lucide-react';
-import { api, keys, useAct, useConfig, useConnections, IS_DEMO } from '../api';
+import { api, keys, useAct, useConfig, useConnections, IS_CLOUD, IS_DEMO } from '../api';
 import { ApiError, type Connection } from '../api/types';
 import { Badge, Button, Card, Dialog, Empty, Field, Input, Skeleton, useToast, ease } from '../components/ui';
 import { Page, stagger } from '../components/Shell';
@@ -68,7 +68,7 @@ function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     {
       id: 'plaid', icon: Building2, title: 'Bank or credit card', sub: 'Through Plaid. Over 12,000 US and Canadian banks. Sign in to your bank in a secure Plaid window.',
       badge: config?.providers.plaid === 'sandbox' ? 'Sandbox' : null,
-      disabled: !config?.providers.plaid, why: IS_DEMO ? 'Available when you self-host' : 'Ask the server admin to add Plaid keys',
+      disabled: !config?.providers.plaid, why: IS_DEMO ? 'Available when you self-host' : IS_CLOUD ? 'Coming soon. Use SimpleFIN for now.' : 'Ask the server admin to add Plaid keys',
       go: () => run('plaid', async () => {
         const { linkToken } = await api.plaidLinkToken();
         const r = await runPlaid(linkToken);
@@ -107,7 +107,7 @@ function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
               ))}
             </div>
             {error && <p className="mt-4 flex gap-2 rounded-lg bg-neg-bg px-3 py-2 text-[13px] text-neg" role="alert"><CircleAlert className="mt-0.5 size-3.5 shrink-0" /><span>{error}{upsell && <> <Link to="/settings" className="font-medium underline underline-offset-2">See Pro</Link></>}</span></p>}
-            <p className="mt-5 flex items-center gap-1.5 text-[12px] text-faint"><ShieldCheck className="size-3.5" />Bank credentials are encrypted at rest with your server’s key.</p>
+            <p className="mt-5 flex items-center gap-1.5 text-[12px] text-faint"><ShieldCheck className="size-3.5" />{IS_CLOUD ? 'Bank access tokens are encrypted with AES-256-GCM before they are stored.' : 'Bank credentials are encrypted at rest with your server’s key.'}</p>
           </m.div>
         ) : (
           <m.form key="sf" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2, ease }}
