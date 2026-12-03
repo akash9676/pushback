@@ -45,7 +45,7 @@ function Row({ item, onOpen, inGroup }: { item: Item; onOpen: () => void; inGrou
       </div>
       <div className="shrink-0 text-right">
         <p className={cn('num text-[14px]', item.status === 'stopped' && 'text-faint')}>{money(item.amount)}</p>
-        <p className="text-[11px] text-faint">{item.cadence && item.cadence.id !== 'monthly' && !item.usage ? `${money(monthly)}/mo` : item.cadence?.short || ''}</p>
+        <p className="text-[11px] text-faint">{item.cadence && item.cadence.id !== 'monthly' && !item.usage ? `${money(monthly)}/mo` : item.usage ? 'avg /mo' : ''}</p>
       </div>
       <ChevronRight className="size-4 shrink-0 text-faint transition-transform group-hover:translate-x-0.5" />
     </button>

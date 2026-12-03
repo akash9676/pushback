@@ -44,8 +44,8 @@ export function DemoBanner() {
   if (!IS_DEMO) return null;
   return (
     <div className="relative z-30 flex items-center justify-center gap-2 bg-ink px-4 py-1.5 text-center text-[12px] text-bg">
-      <span className="opacity-80">Live demo with made-up data. Nothing leaves your browser.</span>
-      <a href={REPO_URL + '#self-host'} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium underline-offset-2 hover:underline">Self-host to link real banks<ArrowUpRight className="size-3" /></a>
+      <span className="opacity-80"><span className="sm:hidden">Demo data, in your browser.</span><span className="hidden sm:inline">Live demo with made-up data. Nothing leaves your browser.</span></span>
+      <a href={REPO_URL + '#self-host'} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium underline-offset-2 hover:underline"><span className="sm:hidden">Self-host</span><span className="hidden sm:inline">Self-host to link real banks</span><ArrowUpRight className="size-3" /></a>
     </div>
   );
 }

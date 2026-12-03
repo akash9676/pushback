@@ -171,7 +171,7 @@ export function Overview() {
                 <p className="mt-3 text-[13px] text-muted"><span className="num text-ink-2">{money(t.perYear, { cents: false })}</span> a year · {t.activeCount} active</p>
               </div>
               <div className="grid grid-cols-2 divide-line sm:grid-cols-4 sm:divide-x [&>*:nth-child(-n+2)]:border-b [&>*:nth-child(-n+2)]:border-line sm:[&>*]:border-b-0">
-                <Stat label="Saved" value={t.saved.perYear} sub={t.saved.count ? `${money(t.saved.soFar, { cents: false })} so far` : 'per year'} tone={t.saved.perYear ? 'pos' : undefined} />
+                <Stat label="Saved" value={t.saved.perYear} sub={t.saved.count ? `per year · ${money(t.saved.soFar, { cents: false })} so far` : 'Cancel something to start'} tone={t.saved.perYear ? 'pos' : undefined} />
                 <Stat label="AI tools" value={t.ai.perMonth} sub={t.ai.seats ? `${t.ai.seats} plans · per month` : 'per month'} />
                 <Stat label="Bills" value={t.billsPerYear / 12} sub="utilities, phone, insurance" />
                 <Stat label="Bank fees" value={data.feeTotal} sub={`over ${data.range.months} months`} tone={data.feeTotal ? 'neg' : undefined} />

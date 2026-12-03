@@ -15,7 +15,9 @@ const DAY = 86_400_000;
 const parseISO = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
 export function shortDate(iso: string | null | undefined) {
   if (!iso) return '—';
-  return parseISO(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const d = parseISO(iso);
+  const thisYear = d.getUTCFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(thisYear ? {} : { year: 'numeric' }), timeZone: 'UTC' });
 }
 export function longDate(iso: string | null | undefined) {
   if (!iso) return '—';
