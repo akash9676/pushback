@@ -1,4 +1,4 @@
-import { StrictMode, Suspense, useEffect, type ComponentType, type ReactNode } from 'react';
+import { Component, StrictMode, Suspense, useEffect, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -87,12 +87,32 @@ function PublicOnly({ children }: { children: ReactNode }) {
   return me ? <Navigate to="/" replace /> : <>{children}</>;
 }
 
+/** Last line of defence: an error that escapes every screen shows a way back instead of a blank page. */
+class Crash extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: unknown) { console.error(error); }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="grid min-h-dvh place-items-center px-4">
+        <div className="max-w-sm text-center">
+          <h1 className="text-lg font-semibold">Something went wrong</h1>
+          <p className="mt-2 text-sm text-ink-2">Pushback hit an error it couldn't recover from. Reloading usually fixes it.</p>
+          <button className="mt-5 rounded-full bg-ink px-4 py-2 text-sm font-medium text-bg" onClick={() => { location.hash = '#/'; location.reload(); }}>Reload</button>
+        </div>
+      </div>
+    );
+  }
+}
+
 // Start loading data in parallel with the code for the first screen.
 prefetchInsights();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
+      <Crash>
       <Backend>
       <LazyMotion features={loadFeatures} strict>
         <MotionConfig reducedMotion="user">
@@ -117,6 +137,7 @@ createRoot(document.getElementById('root')!).render(
         </MotionConfig>
       </LazyMotion>
       </Backend>
+      </Crash>
     </QueryClientProvider>
   </StrictMode>,
 );

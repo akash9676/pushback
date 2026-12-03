@@ -4,8 +4,8 @@
 // The rest of the app talks to the same `Api` interface as the self-hosted and demo builds.
 // On top of that, Convex pushes live results: when a sync lands or you cancel something on your
 // phone, every open tab updates without a refresh.
-import { useEffect, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { Component, useEffect, type ReactNode } from 'react';
+import { useQuery as useRQ, useQueryClient } from '@tanstack/react-query';
 import { AuthKitProvider, useAuth } from '@workos-inc/authkit-react';
 import { ConvexProviderWithAuthKit } from '@convex-dev/workos';
 import { ConvexReactClient, useConvexAuth, useQuery } from 'convex/react';
@@ -110,12 +110,31 @@ function Bridge() {
     qc.invalidateQueries({ queryKey: keys.me });
   }, [isLoading, isAuthenticated, qc]);
 
-  // Live: Convex re-runs these on every relevant write and pushes the result here.
-  const insights = useQuery(fn.insights.get, isAuthenticated ? { today: today() } : 'skip');
-  const connections = useQuery(fn.connections.list, isAuthenticated ? {} : 'skip');
+  // Subscribe only once the account exists. On a first visit, users.me is null until
+  // syncFromWorkOS creates the row, and these queries would fail with "Please sign in" until then.
+  const me = useRQ({ queryKey: keys.me, queryFn: () => cloud.me(), staleTime: 60_000 }).data;
+  return isAuthenticated && me ? <Quiet><Live /></Quiet> : null;
+}
+
+/** Live: Convex re-runs these on every relevant write and pushes the result here. */
+function Live() {
+  const qc = useQueryClient();
+  const insights = useQuery(fn.insights.get, { today: today() });
+  const connections = useQuery(fn.connections.list, {});
   useEffect(() => { if (insights) qc.setQueryData(keys.insights, insights); }, [insights, qc]);
   useEffect(() => { if (connections) qc.setQueryData(keys.connections, connections); }, [connections, qc]);
   return null;
+}
+
+/**
+ * Convex's useQuery throws a failed query's error during render. Live updates are a bonus on top of
+ * the regular fetches, so a failure here turns them off instead of taking the whole app down.
+ */
+class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(e: unknown) { console.warn('Live updates paused:', e); }
+  render() { return this.state.failed ? null : this.props.children; }
 }
 
 export function Backend({ children }: { children: ReactNode }) {
